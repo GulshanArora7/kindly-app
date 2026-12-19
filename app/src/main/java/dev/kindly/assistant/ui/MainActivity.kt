@@ -36,6 +36,11 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
@@ -152,51 +157,112 @@ private fun App(
         Intro(onDone = { vm.finishIntro(it) })
         return
     }
+    // The screens themselves, the same whichever way the navigation is laid out around them.
+    val screens: @Composable () -> Unit = {
+        if (session) {
+            BackHandler { session = false }
+            SessionScreen(vm, onAskForMic, onBack = { session = false })
+        } else
+        // Moving right in the dock slides the next screen in from the right, and back again.
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                (fadeIn(tween(240)) + slideInHorizontally(tween(320)) { if (forward) it / 6 else -it / 6 }) togetherWith
+                    (fadeOut(tween(160)) + slideOutHorizontally(tween(320)) { if (forward) -it / 6 else it / 6 })
+            },
+            label = "tab",
+        ) { shown ->
+            when (shown) {
+                Tab.ASSISTANT -> AssistantScreen(vm, onOpenAccessibility, onAskForMic, onGoTo = { tab = it })
+                Tab.APPS -> AppsScreen(vm, onAskFor = onAskFor)
+                Tab.ACTIVITY -> ActivityScreen(vm)
+                Tab.SETTINGS -> SettingsScreen(vm, onAskForCalls)
+            }
+        }
+    }
+    val orb: @Composable () -> Unit = {
+        val busy = isBusy(vm)
+        // A request has started: show it, so nobody has to go looking for what Kindly is doing.
+        LaunchedEffect(busy) { if (busy) session = true }
+        DockOrb(working = busy, listening = false, onClick = { session = !session })
+    }
     Box(Modifier.fillMaxSize()) {
         Backdrop()
-        Scaffold(
-            // On a tablet, a foldable or a phone on its side, the screens keep a phone's width in the middle.
-            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp),
-            containerColor = Color.Transparent,
-            bottomBar = {
-                Dock(if (session) null else tab, onSelect = { tab = it; session = false }) {
-                    val busy = isBusy(vm)
-                    // A request has started: show it, so nobody has to go looking for what Kindly is doing.
-                    LaunchedEffect(busy) { if (busy) session = true }
-                    DockOrb(working = busy, listening = false, onClick = { session = !session })
-                }
-            },
-        ) { padding ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding(),
-            ) {
-                if (session) {
-                    BackHandler { session = false }
-                    SessionScreen(vm, onAskForMic, onBack = { session = false })
-                } else
-                // Moving right in the dock slides the next screen in from the right, and back again.
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        val forward = targetState.ordinal > initialState.ordinal
-                        (fadeIn(tween(240)) + slideInHorizontally(tween(320)) { if (forward) it / 6 else -it / 6 }) togetherWith
-                            (fadeOut(tween(160)) + slideOutHorizontally(tween(320)) { if (forward) -it / 6 else it / 6 })
-                    },
-                    label = "tab",
-                ) { shown ->
-                    when (shown) {
-                        Tab.ASSISTANT -> AssistantScreen(vm, onOpenAccessibility, onAskForMic, onGoTo = { tab = it })
-                        Tab.APPS -> AppsScreen(vm, onAskFor = onAskFor)
-                        Tab.ACTIVITY -> ActivityScreen(vm)
-                        Tab.SETTINGS -> SettingsScreen(vm, onAskForCalls)
-                    }
+        if (LocalConfiguration.current.screenWidthDp >= WIDE_FROM_DP) {
+            // A tablet, an open foldable or a phone on its side: navigation down the left, screens beside it.
+            WideShell(
+                selected = if (session) null else tab, onSelect = { tab = it; session = false }, orb = orb,
+                // The conversation reads best at a phone's width; the other screens spread out.
+                narrow = session || tab == Tab.ASSISTANT, content = screens,
+            )
+        } else {
+            Scaffold(
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = Color.Transparent,
+                bottomBar = { Dock(if (session) null else tab, onSelect = { tab = it; session = false }, orb = orb) },
+            ) { padding ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .consumeWindowInsets(padding)
+                        .imePadding(),
+                ) { screens() }
+            }
+        }
+    }
+}
+
+/**
+ * The frame for a wide screen: the rail of tabs down the left edge with the orb at its foot, and
+ * the screen beside it, centred and no wider than reads comfortably.
+ */
+@Composable
+fun WideShell(selected: Tab?, onSelect: (Tab) -> Unit, orb: (@Composable () -> Unit)?, narrow: Boolean = false, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        Rail(selected, onSelect, orb)
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = if (narrow) 640.dp else 1080.dp).fillMaxHeight()) {
+                // Two columns need height as well as width: a phone on its side keeps one column beside the rail.
+                CompositionLocalProvider(LocalWide provides (!narrow && LocalConfiguration.current.screenHeightDp >= 480)) { content() }
+            }
+        }
+    }
+}
+
+/** The dock stood on its end: the same pill and the same icons, down the left edge, with the orb below. */
+@Composable
+private fun Rail(selected: Tab?, onSelect: (Tab) -> Unit, orb: (@Composable () -> Unit)?) {
+    Column(
+        Modifier.fillMaxHeight().padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Column(
+            Modifier.glass(radius = 50.dp, lifted = true, base = androidx.compose.ui.graphics.lerp(Color(Shown.room[0]), Color(Shown.brandFrom), if (Shown.dark) 0.22f else 0.04f).copy(alpha = 0.94f))
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Tab.entries.forEach { item ->
+                val active = item == selected
+                val tint by animateColorAsState(if (active) (if (Shown.dark) Chosen else Ember) else Mist, tween(220), label = "rail tint")
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape).press { onSelect(item) }.semantics { contentDescription = item.label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        when (item) {
+                            Tab.ASSISTANT -> KindlyIcons.Home(active)
+                            Tab.APPS -> KindlyIcons.Shield(active)
+                            Tab.ACTIVITY -> KindlyIcons.Pulse(active)
+                            Tab.SETTINGS -> KindlyIcons.Sliders(active)
+                        },
+                        contentDescription = null, tint = tint, modifier = Modifier.size(23.dp),
+                    )
                 }
             }
         }
+        if (orb != null) Box(Modifier.padding(top = 12.dp)) { orb() }
     }
 }
 

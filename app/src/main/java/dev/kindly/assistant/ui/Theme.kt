@@ -208,6 +208,15 @@ private val Type = Typography().let { base ->
 /** True when nothing should move: the phone's "remove animations" setting, or a still picture being taken in a test. */
 val LocalStill = staticCompositionLocalOf { false }
 
+/**
+ * True on a tablet, an open foldable or a phone on its side: wide enough for two things side by
+ * side. Screens read it and spread out; on a phone held upright it is false and nothing changes.
+ */
+val LocalWide = staticCompositionLocalOf { false }
+
+/** From this width the navigation moves to the side and screens use two columns. */
+const val WIDE_FROM_DP = 600
+
 @Composable
 fun KindlyTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current

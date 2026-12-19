@@ -114,7 +114,8 @@ enum class Look(
         core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFEDE9FF.toInt(), 0xFFC4B5FD.toInt()), ink = 0xFF1B1560.toInt(),
         glow = intArrayOf(0xFFB9C2FA.toInt(), 0xFFB7A6F5.toInt(), 0xFFA98BF0.toInt()),
         room = intArrayOf(0xFFF5F6FD.toInt(), 0xFFF5F6FD.toInt(), 0xFFE6E2FB.toInt()),
-        select = 0xFFC6EC2E.toInt(), onSelect = 0xFF18200A.toInt(),
+        // On a light room lime has no contrast as a tick or a thin border, so "chosen" is the indigo accent here.
+        select = 0xFF3A33B4.toInt(), onSelect = 0xFFFFFFFF.toInt(),
         sheen = 0xFFFFFFFF.toInt(), pool = 0xFF6A52D8.toInt(), bloom = 0xFF8B5CF6.toInt(), mist = 0xFF5F6585.toInt(),
     ),
     ;

@@ -265,6 +265,7 @@ private fun starterPolicy(app: InstalledApp): AppPolicy {
 fun AppsScreen(vm: MainViewModel, initiallyOpen: String? = null, onAskFor: (String) -> Unit = {}) {
     var picking by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<AppPolicy?>(null) }
+    val wide = LocalWide.current
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -290,6 +291,22 @@ fun AppsScreen(vm: MainViewModel, initiallyOpen: String? = null, onAskFor: (Stri
                     }
                 }
             }
+            if (wide) {
+                // Two cards to a row; an opened card grows downwards and its neighbour keeps its place at the top.
+                items(vm.policies.chunked(2), key = { pair -> pair.joinToString("|") { it.pkg } }) { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                        pair.forEach { policy ->
+                            Box(Modifier.weight(1f)) {
+                                PolicyCard(
+                                    policy, startOpen = policy.pkg == initiallyOpen, offers = remember(policy.pkg) { vm.connectionFor(policy.pkg) },
+                                    onAskFor = onAskFor, onChange = vm::updatePolicy, onRemove = { vm.removeApp(policy.pkg) },
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else
             items(vm.policies, key = { it.pkg }) { policy ->
                 PolicyCard(
                     policy, startOpen = policy.pkg == initiallyOpen, offers = remember(policy.pkg) { vm.connectionFor(policy.pkg) },
@@ -724,6 +741,7 @@ private fun AppPicker(apps: List<InstalledApp>, onPick: (InstalledApp) -> Unit, 
 fun ActivityScreen(vm: MainViewModel) {
     val runs by vm.runs.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
+    val wide = LocalWide.current
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -761,6 +779,14 @@ fun ActivityScreen(vm: MainViewModel) {
                 }
             }
         }
+        if (wide) {
+            items(runs.asReversed().chunked(2), key = { pair -> pair.joinToString("|") { it.id.toString() } }) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    pair.forEach { run -> Box(Modifier.weight(1f)) { RunCard(run) } }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else
         items(runs.asReversed(), key = { it.id }) { run -> RunCard(run) }
     }
 
@@ -955,7 +981,8 @@ private enum class SettingsPage(val title: String, val blurb: String) {
 fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPage: String? = null) {
     var open by rememberSaveable { mutableStateOf(initialPage) }
     val page = SettingsPage.entries.firstOrNull { it.name == open }
-    BackHandler(enabled = page != null) { open = null }
+    // On a phone, back returns from a page to the list. On a wide screen the list is always showing, so back simply leaves.
+    BackHandler(enabled = page != null && !LocalWide.current) { open = null }
 
     // Most settings take effect the moment they are changed. This shows that it happened.
     val stored = listOf(
@@ -974,22 +1001,23 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (page == null) {
-            val protections = 3 + (if (vm.dryRun) 1 else 0) + (if (vm.protectSettings && vm.deviceSecure) 1 else 0)
-            Hero(
-                "Settings",
-                "$protections of 5 protections on",
-                if (protections == 5) "Everything is locked down." else "Open Privacy or Safety to see what to tighten.",
-            )
-            SavedLine(justSaved)
-            LookPicker(vm)
-            SettingsPage.entries.forEach { item -> HubRow(item, status(item, vm)) { open = item.name } }
-            BuildLine()
-        } else {
+    val wide = LocalWide.current
+    // On a wide screen the list of pages stays on the left and the page in use sits beside it.
+    val shownPage = page ?: if (wide) SettingsPage.PROFILE else null
+    val hub: @Composable () -> Unit = {
+        val protections = 3 + (if (vm.dryRun) 1 else 0) + (if (vm.protectSettings && vm.deviceSecure) 1 else 0)
+        Hero(
+            "Settings",
+            "$protections of 5 protections on",
+            if (protections == 5) "Everything is locked down." else "Open Privacy or Safety to see what to tighten.",
+        )
+        SavedLine(justSaved)
+        LookPicker(vm)
+        SettingsPage.entries.forEach { item -> HubRow(item, status(item, vm), chosen = wide && item == shownPage) { open = item.name } }
+        BuildLine()
+    }
+    val detail: @Composable (SettingsPage) -> Unit = { page ->
+        if (!wide) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                 GlassDot(size = 48.dp, modifier = Modifier.clip(CircleShape).clickable { open = null }) {
                     Icon(KindlyIcons.Back, contentDescription = "Back to settings", tint = Chalk, modifier = Modifier.size(22.dp))
@@ -999,33 +1027,53 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
                     Text(page.title, color = Chalk, fontSize = 26.sp, lineHeight = 32.sp)
                 }
             }
-            SavedLine(justSaved)
-            // On these pages every card carries a "Saved" or "Not saved" tag in its corner.
-            CompositionLocalProvider(LocalShowSaved provides true) {
-                when (page) {
-                    SettingsPage.MODEL -> ModelSettings(vm, onAskForCalls)
-                    SettingsPage.VOICE -> VoiceSettings(vm, onAskForCalls)
-                    SettingsPage.HANDS_FREE -> HandsFreeSettings(vm)
-                    SettingsPage.SAFETY -> SafetySettings(vm, onAskForCalls)
-                    SettingsPage.CALLS -> CallSettings(vm, onAskForCalls)
-                    SettingsPage.TOOLS -> ToolSettings(vm)
-                    SettingsPage.ROUTINES -> RoutineSettings(vm, onOpenTools = { open = SettingsPage.TOOLS.name })
-                    SettingsPage.PROFILE -> ProfileSettings(vm, onAskForCalls)
-                    SettingsPage.PRIVACY -> PrivacySettings(vm, onAskForCalls)
-                    SettingsPage.SETUP -> SetupSettings(vm)
+        } else {
+            Text(page.title, color = Chalk, fontSize = 26.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        }
+        SavedLine(justSaved)
+        // On these pages every card carries a "Saved" or "Not saved" tag in its corner.
+        CompositionLocalProvider(LocalShowSaved provides true) {
+            when (page) {
+                SettingsPage.MODEL -> ModelSettings(vm, onAskForCalls)
+                SettingsPage.VOICE -> VoiceSettings(vm, onAskForCalls)
+                SettingsPage.HANDS_FREE -> HandsFreeSettings(vm)
+                SettingsPage.SAFETY -> SafetySettings(vm, onAskForCalls)
+                SettingsPage.CALLS -> CallSettings(vm, onAskForCalls)
+                SettingsPage.TOOLS -> ToolSettings(vm)
+                SettingsPage.ROUTINES -> RoutineSettings(vm, onOpenTools = { open = SettingsPage.TOOLS.name })
+                SettingsPage.PROFILE -> ProfileSettings(vm, onAskForCalls)
+                SettingsPage.PRIVACY -> PrivacySettings(vm, onAskForCalls)
+                SettingsPage.SETUP -> SetupSettings(vm)
+            }
+        }
+        // One button at the foot of every page: it saves what is typed, or confirms nothing is left to save.
+        val typed = when (page) {
+            SettingsPage.MODEL -> vm.modelUnsaved
+            SettingsPage.VOICE -> vm.sttUnsaved
+            else -> false
+        }
+        PageFooter(
+            unsaved = typed,
+            onSave = { if (page == SettingsPage.MODEL) vm.saveModel() else vm.saveStt() },
+            onDone = if (wide) null else ({ open = null }),
+        )
+    }
+    if (wide) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { hub() }
+            // Each page keeps its own place when another is opened.
+            androidx.compose.runtime.key(shownPage) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    shownPage?.let { detail(it) }
                 }
             }
-            // One button at the foot of every page: it saves what is typed, or confirms nothing is left to save.
-            val typed = when (page) {
-                SettingsPage.MODEL -> vm.modelUnsaved
-                SettingsPage.VOICE -> vm.sttUnsaved
-                else -> false
-            }
-            PageFooter(
-                unsaved = typed,
-                onSave = { if (page == SettingsPage.MODEL) vm.saveModel() else vm.saveStt() },
-                onDone = { open = null },
-            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (shownPage == null) hub() else detail(shownPage)
         }
     }
 }
@@ -1074,24 +1122,26 @@ private fun LookPicker(vm: MainViewModel) {
 
 /**
  * The foot of a settings page. With typing still unsaved it is the Save button; otherwise it says
- * everything is saved and takes the owner back.
+ * everything is saved and takes the owner back. Where the list is beside the page there is nowhere
+ * to go back to: [onDone] is null, and the line only says all is saved.
  */
 @Composable
-private fun PageFooter(unsaved: Boolean, onSave: () -> Unit, onDone: () -> Unit) {
+private fun PageFooter(unsaved: Boolean, onSave: () -> Unit, onDone: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (unsaved) {
             GlossButton("Save changes", onSave, Modifier.fillMaxWidth(), height = 54.dp)
             Text("Not saved yet", style = MaterialTheme.typography.bodySmall, color = Mist, modifier = Modifier.align(Alignment.CenterHorizontally))
         } else {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(radius = 50.dp, lifted = true).press(onClick = onDone).padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(radius = 50.dp, lifted = onDone != null)
+                    .then(if (onDone != null) Modifier.press(onClick = onDone) else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(Brand), contentAlignment = Alignment.Center) {
                     Icon(KindlyIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
-                Text("Everything is saved · Done", style = MaterialTheme.typography.titleSmall, color = Chalk, modifier = Modifier.padding(start = 10.dp))
+                Text(if (onDone != null) "Everything is saved · Done" else "Everything is saved", style = MaterialTheme.typography.titleSmall, color = Chalk, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }
@@ -1193,9 +1243,11 @@ private fun status(page: SettingsPage, vm: MainViewModel): String = when (page) 
 }
 
 @Composable
-private fun HubRow(page: SettingsPage, status: String, onOpen: () -> Unit) {
+private fun HubRow(page: SettingsPage, status: String, chosen: Boolean = false, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 68.dp).glass(radius = 24.dp).press(onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).glass(radius = 24.dp, lifted = chosen)
+            .then(if (chosen) Modifier.border(1.5.dp, Chosen.copy(alpha = if (Shown.dark) 0.9f else 1f), RoundedCornerShape(24.dp * 0.86f)) else Modifier)
+            .press(onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The icon sits in a small lit tile in the orb's violet and pink.
