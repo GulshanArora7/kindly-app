@@ -15,6 +15,8 @@ If you spot something missing or wrong here, please open an issue.
 | Jetpack Compose: UI, Foundation, Material 3, Material Icons | The app's screens | The Android Open Source Project, https://developer.android.com/jetpack/compose | Apache License 2.0 |
 | Kotlin standard library | The language the app is written in | JetBrains, https://github.com/JetBrains/kotlin | Apache License 2.0 |
 | kotlinx.coroutines 1.9.0 | Running work in the background | JetBrains, https://github.com/Kotlin/kotlinx.coroutines | Apache License 2.0 |
+| OkHttp 4.12.0 and Okio | Fetching web pages for Web answers, connecting only to an address that was checked | Square, https://github.com/square/okhttp | Apache License 2.0 |
+| jsoup 1.18.3 | Reading the text of a web page for Web answers | Jonathan Hedley and contributors, https://jsoup.org | MIT (the licence text is at https://jsoup.org/license) |
 | Keyword model `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` (in `app/src/main/assets/wake`) | Hearing the name "Kindly" | The k2-fsa project, https://github.com/k2-fsa/sherpa-onnx | Apache License 2.0 |
 | Unbounded typeface | Headings | The Unbounded Project Authors, https://github.com/googlefonts/unbounded | SIL Open Font License 1.1 (`licenses/Unbounded-OFL.txt`) |
 | Manrope typeface | Reading text | The Manrope Project Authors, https://github.com/googlefonts/manrope | SIL Open Font License 1.1 (`licenses/Manrope-OFL.txt`) |

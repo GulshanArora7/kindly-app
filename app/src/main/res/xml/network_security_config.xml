@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain http is forbidden for everything the app does through Android's normal web stack.
+  The single exception, a model on the owner's own home network, does not use that stack: it is
+  one small class (llm/LanHttp.kt) that only connects to private-network addresses.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

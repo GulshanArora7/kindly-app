@@ -3,6 +3,7 @@ package dev.kindly.assistant.ui
 import dev.kindly.assistant.device.MicUse
 import kotlinx.coroutines.delay
 import android.os.Build
+import dev.kindly.assistant.core.SetupCode
 import dev.kindly.assistant.core.Catalog
 import android.Manifest
 import android.app.Application
@@ -17,6 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.kindly.assistant.core.Connection
+import dev.kindly.assistant.core.Patience
+import dev.kindly.assistant.core.Reach
+import dev.kindly.assistant.device.NotificationReader
+import dev.kindly.assistant.web.WebAnswers
 import dev.kindly.assistant.core.AppPolicy
 import dev.kindly.assistant.core.AppRisk
 import dev.kindly.assistant.core.AppRules
@@ -24,11 +29,14 @@ import dev.kindly.assistant.core.Profile
 import dev.kindly.assistant.core.ProfileEntry
 import dev.kindly.assistant.core.ReplyLanguage
 import dev.kindly.assistant.core.Routine
+import dev.kindly.assistant.core.Trigger
+import dev.kindly.assistant.core.Triggers
 import dev.kindly.assistant.core.Tone
 import dev.kindly.assistant.core.UserFacingException
 import dev.kindly.assistant.core.VoiceStrictness
 import dev.kindly.assistant.core.Voiceprint
 import dev.kindly.assistant.data.ActivityLog
+import dev.kindly.assistant.data.SavedRoutes
 import dev.kindly.assistant.data.Provider
 import dev.kindly.assistant.data.Settings
 import dev.kindly.assistant.device.Look
@@ -122,6 +130,83 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (value) guarded("Let Kindly place phone calls", apply) else apply()
     }
 
+    // ---- Phone tools ----
+
+    /** The phone tools that are switched on, each with how far it may go. */
+    var tools by mutableStateOf(settings.toolReaches())
+        private set
+
+    /** Whether Android has been given notification access, for the Notifications tool. Checked when the screen resumes. */
+    var notificationAccess by mutableStateOf(false)
+        private set
+
+    /** Switching a tool on, or letting it do more, needs the screen lock. Turning it down never does. */
+    fun updateTool(id: String, reach: Reach, then: () -> Unit = {}) {
+        val apply = {
+            settings.setToolReach(id, reach)
+            tools = settings.toolReaches()
+            // The notification listener exists in the system's list only while its tool is on.
+            if (id == NotificationReader.ID) NotificationReader.enable(getApplication(), reach != Reach.OFF)
+            then()
+        }
+        val label = Catalog.find(id)?.label ?: id
+        if (reach.ordinal > (tools[id] ?: Reach.OFF).ordinal) guarded("Let Kindly use $label", apply) else apply()
+    }
+
+    // ---- Web answers: which search service, and its key ----
+
+    var searchUsesBrave by mutableStateOf(settings.searchUsesBrave)
+        private set
+
+    /** The key is typed as a draft and only used once saved, like the model key. */
+    var searchKey by mutableStateOf(settings.searchKey)
+        private set
+    var searchKeyUnsaved by mutableStateOf(false)
+        private set
+    var searchNote by mutableStateOf<String?>(null)
+        private set
+    var searchTesting by mutableStateOf(false)
+        private set
+
+    /** Changes where the owner's searches are sent, so it needs the screen lock like changing the model does. */
+    fun updateSearchService(brave: Boolean) = guarded("Change where web searches are sent") {
+        settings.searchUsesBrave = brave
+        searchUsesBrave = brave
+        searchNote = null
+    }
+
+    fun editSearchKey(value: String) {
+        searchKey = value
+        searchKeyUnsaved = true
+    }
+
+    fun saveSearchKey(then: () -> Unit = {}) {
+        val store = {
+            settings.searchKey = searchKey
+            searchKey = settings.searchKey
+            searchKeyUnsaved = false
+            searchNote = "Saved."
+            then()
+        }
+        if (searchKey.trim() != settings.searchKey) guarded("Change the search key", store) else store()
+    }
+
+    /** Saves, then runs one real search to show whether the chosen service answers. */
+    fun testSearch() = saveSearchKey {
+        searchTesting = true
+        searchNote = "Testing…"
+        viewModelScope.launch {
+            searchNote = withContext(Dispatchers.IO) {
+                try {
+                    WebAnswers.live { settings.searchChoice() }.test()
+                } catch (e: Exception) {
+                    "The test failed: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+            searchTesting = false
+        }
+    }
+
     // ---- Routines and hands-free ----
 
     var routines by mutableStateOf(settings.routines())
@@ -153,6 +238,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         storeRoutines(routines.filterNot { it.id == routine.id })
     }
 
+    // ---- Triggers: start a request when a notification arrives ----
+
+    var triggers by mutableStateOf(settings.triggers())
+        private set
+
+    private fun storeTriggers(list: List<Trigger>) {
+        settings.saveTriggers(list)
+        triggers = list
+    }
+
+    /** A trigger lets Kindly start on its own, so making one needs the screen lock. */
+    fun addTrigger(app: AppPolicy, sender: String, text: String) {
+        if (!Triggers.usable(sender, text) || app !in Triggers.choices(policies)) return
+        guarded("Let Kindly start this when a notification arrives") {
+            storeTriggers(triggers + Trigger(System.currentTimeMillis(), app.pkg, app.label, sender.trim(), text.trim()))
+        }
+    }
+
+    fun setTriggerEnabled(trigger: Trigger, enabled: Boolean) {
+        val apply = { storeTriggers(triggers.map { if (it.id == trigger.id) it.copy(enabled = enabled) else it }) }
+        if (enabled) guarded("Let Kindly start this when a notification arrives", apply) else apply()
+    }
+
+    fun setTriggerAskFirst(trigger: Trigger, askFirst: Boolean) {
+        val apply = { storeTriggers(triggers.map { if (it.id == trigger.id) it.copy(askFirst = askFirst) else it }) }
+        if (askFirst) apply() else guarded("Let this trigger start without asking", apply)
+    }
+
+    fun removeTrigger(trigger: Trigger) = storeTriggers(triggers.filterNot { it.id == trigger.id })
+
     var look by mutableStateOf(settings.look.also { show(it) })
         private set
 
@@ -182,10 +297,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val apply = {
             wakeWord = value
             settings.wakeWord = value
+            // Switching hands-free on offers interrupting by voice too, unless that was already decided either way.
+            if (value && !settings.interruptChosen) {
+                settings.interruptByVoice = true
+                interruptByVoice = true
+            }
             service.value?.refreshWake()
             Unit
         }
         if (value) guarded("Let Kindly listen for its name", apply) else apply()
+    }
+
+    var wakeWhileLocked by mutableStateOf(settings.wakeWhileLocked)
+        private set
+
+    /** Answering on a locked phone gives Kindly more room, however little it may do there, so turning it on needs the unlock. */
+    fun updateWakeWhileLocked(value: Boolean) {
+        val apply = {
+            wakeWhileLocked = value
+            settings.wakeWhileLocked = value
+            service.value?.refreshWake()
+            Unit
+        }
+        if (value) guarded("Let Kindly answer on a locked phone", apply) else apply()
+    }
+
+    var interruptByVoice by mutableStateOf(settings.interruptByVoice)
+        private set
+
+    /** Cut Kindly off by voice. Turning it on gives Kindly more listening time, so it needs the unlock, like hands-free. */
+    fun updateInterruptByVoice(value: Boolean) {
+        val apply = {
+            interruptByVoice = value
+            settings.interruptByVoice = value
+            service.value?.refreshWake()
+            Unit
+        }
+        if (value) guarded("Let Kindly listen while it is talking", apply) else apply()
     }
 
     // ---- Only respond to my voice ----
@@ -207,6 +355,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Turning the check off lets any voice in, so that is the direction that needs the screen lock.
         if (value) apply() else guarded("Let any voice give requests", apply)
+    }
+
+    var patience by mutableStateOf(settings.patience)
+        private set
+
+    /** Takes effect on the next request. It gives the assistant no more room, only more time to hear, so it needs no unlock. */
+    fun updatePatience(value: Patience) {
+        patience = value
+        settings.patience = value
     }
 
     fun updateVoiceStrictness(value: VoiceStrictness) {
@@ -419,7 +576,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         ActivityLog.init(app)
+        SavedRoutes.init(app)
     }
+
+    // ---- Saved routes ----
+    // Turning them on gives the assistant no new permission, and deleting only takes things away,
+    // so none of this goes through the screen lock.
+
+    val savedRoutes = SavedRoutes.book.routes
+    var savedRoutesOn by mutableStateOf(settings.savedRoutes)
+        private set
+
+    fun updateSavedRoutes(on: Boolean) {
+        savedRoutesOn = on
+        settings.savedRoutes = on
+    }
+
+    fun deleteRoute(key: String) = SavedRoutes.book.delete(key)
+    fun clearRoutes() = SavedRoutes.book.clear()
 
     fun refresh() {
         val app = getApplication<Application>()
@@ -427,6 +601,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         deviceSecure = (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
         callPermissions = app.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
             app.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        notificationAccess = NotificationReader.granted(app)
+        // After an update Android keeps the access but may not connect the listener again by itself.
+        if (notificationAccess && NotificationReader.ID in tools && NotificationReader.live == null) NotificationReader.reconnect(app)
         usedToday = settings.usedToday
         profile = settings.profile
     }
@@ -473,9 +650,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.provider = value
         provider = value
         model = settings.model(value)
+        fastModel = settings.fastModel(value)
         apiKey = settings.apiKey(value)
         modelUnsaved = false
         modelNote = null
+    }
+
+    // ---- Setup code ----
+
+    /** Makes a code holding this phone's model, key and choices. It carries the key, so it needs the screen lock. */
+    fun makeSetupCode(password: String, then: (String) -> Unit) = guarded("Share your setup, including your key") {
+        then(SetupCode.write(settings.exportSetup(), password.trim()))
+    }
+
+    /** Applies a pasted code. [then] gets a sentence to show: what happened, or what is wrong with the code. */
+    fun useSetupCode(code: String, password: String, then: (String, Boolean) -> Unit) {
+        when (val read = SetupCode.read(code, password.trim())) {
+            SetupCode.Read.NotACode -> then("That is not a Kindly setup code. Copy the whole of it and try again.", false)
+            SetupCode.Read.NeedsPassword -> then("This code has a password. Enter it below.", false)
+            SetupCode.Read.WrongPassword -> then("That password does not open this code.", false)
+            is SetupCode.Read.Ok -> guarded("Use a setup code: it changes where screen text is sent and which key is used") {
+                val pm = getApplication<Application>().packageManager
+                val added = settings.importSetup(read.setup) { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
+                reloadAfterSetup()
+                then("Done. Your model and key are set" + (if (added > 0) ", and $added ${if (added == 1) "app was" else "apps were"} added" else "") + ".", true)
+            }
+        }
+    }
+
+    private fun reloadAfterSetup() {
+        provider = settings.provider
+        model = settings.model(provider)
+        fastModel = settings.fastModel(provider)
+        useFastModel = settings.useFastModel
+        apiKey = settings.apiKey(provider)
+        customBaseUrl = settings.customBaseUrl
+        modelUnsaved = false
+        modelNote = null
+        dailyLimit = settings.dailyLimit
+        instantCommands = settings.instantCommands
+        weatherDirect = settings.weatherDirect
+        sttEngine = settings.sttEngine
+        sttBaseUrl = settings.sttBaseUrl
+        sttModel = settings.sttModel
+        sttKey = settings.sttKey
+        sttLanguage = settings.sttLanguage
+        sttUnsaved = false
+        searchUsesBrave = settings.searchUsesBrave
+        searchKey = settings.searchKey
+        tools = settings.toolReaches()
+        policies = settings.policies()
+    }
+
+    /** The quicker model plain questions start on. Empty means one model for everything. */
+    var fastModel by mutableStateOf(settings.fastModel(settings.provider))
+        private set
+
+    fun updateFastModel(value: String) {
+        fastModel = value
+        modelUnsaved = true
+    }
+
+    var useFastModel by mutableStateOf(settings.useFastModel)
+        private set
+
+    fun updateUseFastModel(value: Boolean) {
+        useFastModel = value
+        settings.useFastModel = value
+    }
+
+    var instantCommands by mutableStateOf(settings.instantCommands)
+        private set
+
+    fun updateInstantCommands(value: Boolean) {
+        instantCommands = value
+        settings.instantCommands = value
+    }
+
+    var weatherDirect by mutableStateOf(settings.weatherDirect)
+        private set
+
+    fun updateWeatherDirect(value: Boolean) {
+        weatherDirect = value
+        settings.weatherDirect = value
     }
 
     fun updateModel(value: String) {
@@ -496,6 +753,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveModel(then: () -> Unit = {}) {
         val store = {
             settings.setModel(provider, model)
+            settings.setFastModel(provider, fastModel)
+            fastModel = settings.fastModel(provider)
             settings.setApiKey(provider, apiKey)
             settings.customBaseUrl = customBaseUrl
             model = settings.model(provider)

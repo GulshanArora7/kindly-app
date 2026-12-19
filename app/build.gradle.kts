@@ -1,3 +1,5 @@
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Properties
 
 plugins {
@@ -6,9 +8,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The built files carry the app's name and version (kindly-0.1.0-release.apk), not Gradle's
+// The built files carry the app's name and version (kindly-0.2.0-release.apk), not Gradle's
 // default "app-release.apk".
-val appVersion = "0.1.0"
+val appVersion = "0.2.0"
 
 base {
     archivesName.set("kindly-$appVersion")
@@ -22,10 +24,12 @@ android {
         applicationId = "dev.kindly.assistant"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = appVersion
         // The speaker model's engine ships native code per processor type; phones are arm64.
         ndk { abiFilters += "arm64-v8a" }
+        // Shown in Settings. Blank in a release, so a release build stays the same whenever it is built.
+        resValue("string", "build_stamp", "")
     }
 
     // The release key never lives in the repository. It is read from keystore.properties
@@ -51,6 +55,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A test build says when it was built, so the one on a phone can be told from the one before it.
+            resValue("string", "build_stamp", SimpleDateFormat("d MMM HH:mm").format(Date()))
+        }
         release {
             // Unused code and resources are stripped, which makes the app much smaller. The rules
             // in proguard-rules.pro keep what is reached from native code.
@@ -130,6 +138,10 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+
+    // Web answers: OkHttp lets the tool connect only to the address it has just checked, and Jsoup reads a page's text.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jsoup:jsoup:1.18.3")
 
     // Runs the on-phone speaker-recognition model ("only respond to my voice").
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")

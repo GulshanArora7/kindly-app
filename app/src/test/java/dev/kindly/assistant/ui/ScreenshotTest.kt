@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.kindly.assistant.core.AgentState
 import dev.kindly.assistant.core.AppPolicy
 import dev.kindly.assistant.data.ActivityLog
+import dev.kindly.assistant.data.ReminderStore
 import dev.kindly.assistant.data.RunRecord
 import dev.kindly.assistant.data.StepRecord
 import org.junit.Rule
@@ -172,6 +175,12 @@ class ScreenshotTest {
     fun settingsVoicePage() {
         val vm = MainViewModel(app)
         shoot("5b-settings-voice", Tab.SETTINGS) { SettingsScreen(vm, initialPage = "VOICE") }
+    }
+
+    @Test
+    fun settingsHandsFreePage() {
+        val vm = MainViewModel(app)
+        shoot("5b2-settings-hands-free", Tab.SETTINGS) { SettingsScreen(vm, initialPage = "HANDS_FREE") }
     }
 
     @Test
@@ -339,5 +348,257 @@ class ScreenshotTest {
             apps = sampleApps, dryRun = false, ownerName = "Gulshan",
             onOpenAccessibility = {}, onAskForMic = {}, onGoTo = {}, onSend = {}, onTalk = {}, onStop = {},
         )
+    }
+
+    // ---- The new pages: tools, routines and triggers, saved routes, and the model on your own computer ----
+
+    @org.junit.Before
+    fun cleanSlate() {
+        for (name in listOf("settings", "keep")) app.getSharedPreferences(name, 0).edit().clear().commit()
+        java.io.File(app.filesDir, "routes.json").delete()
+        // Saved routes are one shared book per process; each picture starts from a fresh one.
+        dev.kindly.assistant.data.SavedRoutes::class.java.getDeclaredField("kept").apply { isAccessible = true }.set(dev.kindly.assistant.data.SavedRoutes, null)
+        reminderStoreFor = { ReminderStore(it) }
+    }
+
+    private val settings get() = dev.kindly.assistant.data.Settings(app)
+    private val chatApp = AppPolicy("com.chat", "Chat", canRead = true, canTap = true, canType = true)
+
+    private fun vmWithChat() = MainViewModel(app).apply { addApp(chatApp) }
+
+    private fun settingsPage(name: String, page: String, light: Boolean = false, prepare: () -> MainViewModel = { MainViewModel(app) }) {
+        val vm = prepare()
+        if (light) vm.updateLook(dev.kindly.assistant.device.Look.LIGHT)
+        try {
+            shoot(name, Tab.SETTINGS) { SettingsScreen(vm, initialPage = page) }
+        } finally {
+            if (light) vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+        }
+    }
+
+    private fun tools(vararg on: Pair<String, dev.kindly.assistant.core.Reach>) = on.forEach { (id, reach) -> settings.setToolReach(id, reach) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsAllOff() = settingsPage("6a-tools-off", "TOOLS")
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsNotificationsOnWithoutAccess() {
+        tools("notifications" to dev.kindly.assistant.core.Reach.ACT)
+        settingsPage("6b-tools-notifications-no-access", "TOOLS")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsNotificationsOnWithAccess() {
+        tools("notifications" to dev.kindly.assistant.core.Reach.LOOK)
+        android.provider.Settings.Secure.putString(
+            app.contentResolver, "enabled_notification_listeners",
+            android.content.ComponentName(app, dev.kindly.assistant.device.NotificationReader::class.java).flattenToString(),
+        )
+        settingsPage("6c-tools-notifications-with-access", "TOOLS") { MainViewModel(app).also { it.refresh() } }
+    }
+
+    private fun keptThings() = ReminderStore(app, { "s:$it" }, { it.removePrefix("s:") }).also { store ->
+        val now = java.time.LocalDateTime.now()
+        store.update {
+            dev.kindly.assistant.core.Keep(
+                reminders = listOf(
+                    dev.kindly.assistant.core.Reminder(1, "Call the bank about the card", now.plusHours(3)),
+                    dev.kindly.assistant.core.Reminder(2, "Take the tablets", now.minusHours(2)),
+                    dev.kindly.assistant.core.Reminder(3, "Pay the rent", now.minusDays(1), done = true),
+                ),
+                notes = listOf(
+                    dev.kindly.assistant.core.Note(4, "The plumber comes on Tuesday morning, ring first", now.minusDays(1)),
+                    dev.kindly.assistant.core.Note(5, "Mum's birthday present idea: the blue scarf from the market stall near the station, size medium, and a card", now),
+                ),
+                next = 6,
+            ) to Unit
+        }
+        reminderStoreFor = { store }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsRemindersOnWithThingsKeptAndPermissionRows() {
+        tools("reminders" to dev.kindly.assistant.core.Reach.ACT)
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        keptThings()
+        settingsPage("6d-tools-reminders-kept", "TOOLS")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsRemindersOnNothingKept() {
+        tools("reminders" to dev.kindly.assistant.core.Reach.LOOK)
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        settingsPage("6e-tools-reminders-empty-permitted", "TOOLS")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsAnswersWithDuckDuckGo() {
+        tools("answers" to dev.kindly.assistant.core.Reach.LOOK)
+        settingsPage("6f-tools-answers-duckduckgo", "TOOLS")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun toolsAnswersWithBrave() {
+        tools("answers" to dev.kindly.assistant.core.Reach.LOOK)
+        settings.searchUsesBrave = true
+        settingsPage("6g-tools-answers-brave", "TOOLS")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h3000dp-xxhdpi")
+    fun toolsAllOnInTheLightTheme() {
+        tools("notifications" to dev.kindly.assistant.core.Reach.ACT, "reminders" to dev.kindly.assistant.core.Reach.ACT, "answers" to dev.kindly.assistant.core.Reach.ACT)
+        keptThings()
+        settingsPage("6h-tools-all-on-light", "TOOLS", light = true)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h4000dp-xhdpi")
+    fun toolsOnASmallPhoneWithLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            tools("notifications" to dev.kindly.assistant.core.Reach.ACT, "reminders" to dev.kindly.assistant.core.Reach.ACT, "answers" to dev.kindly.assistant.core.Reach.ACT)
+            keptThings()
+            settings.searchUsesBrave = true
+            settingsPage("6i-tools-small-large-text", "TOOLS")
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun routinesAndTriggersEmpty() = settingsPage("7a-routines-empty", "ROUTINES")
+
+    private fun routinesAndTriggers() {
+        settings.saveRoutines(listOf(dev.kindly.assistant.core.Routine(1, "Read my unread messages in Chat", 8, 30, dev.kindly.assistant.core.Routines.WEEKDAYS)))
+        settings.saveTriggers(
+            listOf(
+                dev.kindly.assistant.core.Trigger(1, "com.chat", "Chat", "Mum", "Read me the new message"),
+                dev.kindly.assistant.core.Trigger(2, "com.gone", "Old Chat App", "", "Tell me who it is from", askFirst = false),
+            ),
+        )
+        tools("notifications" to dev.kindly.assistant.core.Reach.ACT)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h3000dp-xxhdpi")
+    fun routinesAndTriggersWithOneQuietBecauseItsAppWasRemoved() {
+        routinesAndTriggers()
+        settingsPage("7b-routines-and-triggers", "ROUTINES") { vmWithChat() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h3000dp-xxhdpi")
+    fun routinesAndTriggersInTheLightTheme() {
+        routinesAndTriggers()
+        settingsPage("7c-routines-and-triggers-light", "ROUTINES", light = true) { vmWithChat() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun triggersWhenTheToolIsOffAndThereIsNoAppToChoose() {
+        settings.saveTriggers(listOf(dev.kindly.assistant.core.Trigger(1, "com.chat", "Chat", "Mum", "Read me the new message")))
+        settingsPage("7d-triggers-tool-off", "ROUTINES") { vmWithChat() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h3600dp-xhdpi")
+    fun routinesAndTriggersOnASmallPhoneWithLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            routinesAndTriggers()
+            settingsPage("7e-routines-small-large-text", "ROUTINES") { vmWithChat() }
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private fun route(words: List<dev.kindly.assistant.core.routes.Part>, trusted: Boolean) = dev.kindly.assistant.core.routes.Route(
+        app = "com.chat", skeleton = words, steps = emptyList(), versions = mapOf("com.chat" to 1L), learnedAt = 1L, trusted = trusted,
+    )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun savedRoutesEmpty() = settingsPage("8a-saved-routes-empty", "PRIVACY")
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun savedRoutesOneLearningOneReady() {
+        import_routes()
+        settingsPage("8b-saved-routes", "PRIVACY") { vmWithChat() }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h2300dp-xxhdpi")
+    fun savedRoutesInTheLightTheme() {
+        import_routes()
+        settingsPage("8c-saved-routes-light", "PRIVACY", light = true) { vmWithChat() }
+    }
+
+    private fun import_routes() {
+        import(
+            listOf(
+                route(listOf(dev.kindly.assistant.core.routes.Part.Word("message"), dev.kindly.assistant.core.routes.Part.Blank(1), dev.kindly.assistant.core.routes.Part.Word("on"), dev.kindly.assistant.core.routes.Part.Word("chat")), trusted = true),
+                route(listOf(dev.kindly.assistant.core.routes.Part.Word("search"), dev.kindly.assistant.core.routes.Part.Word("chat"), dev.kindly.assistant.core.routes.Part.Word("for"), dev.kindly.assistant.core.routes.Part.Blank(1), dev.kindly.assistant.core.routes.Part.Word("and"), dev.kindly.assistant.core.routes.Part.Word("tell"), dev.kindly.assistant.core.routes.Part.Word("me"), dev.kindly.assistant.core.routes.Part.Word("what"), dev.kindly.assistant.core.routes.Part.Word("it"), dev.kindly.assistant.core.routes.Part.Word("says"), dev.kindly.assistant.core.routes.Part.Word("about"), dev.kindly.assistant.core.routes.Part.Blank(2)), trusted = false),
+            ),
+        )
+    }
+
+    private fun import(routes: List<dev.kindly.assistant.core.routes.Route>) {
+        java.io.File(app.filesDir, "routes.json").writeText(dev.kindly.assistant.core.routes.RouteCodec.encode(routes))
+    }
+
+    private fun customModel(address: String, key: String = "") = {
+        settings.provider = dev.kindly.assistant.data.Provider.CUSTOM
+        settings.customBaseUrl = address
+        MainViewModel(app).also { if (key.isNotEmpty()) it.updateApiKey(key) }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1800dp-xxhdpi")
+    fun customModelOnAHomeNetworkAddress() = settingsPage("9a-model-http-home", "MODEL", prepare = customModel("http://192.168.1.20:11434/v1"))
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1800dp-xxhdpi")
+    fun customModelOnAHomeNetworkAddressWithAKey() = settingsPage("9b-model-http-key-warning", "MODEL", prepare = customModel("http://192.168.1.20:11434/v1", "sk-secret"))
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1800dp-xxhdpi")
+    fun customModelOnAHomeNetworkAddressInTheLightTheme() = settingsPage("9c-model-http-key-light", "MODEL", light = true, prepare = customModel("http://192.168.1.20:11434/v1", "sk-secret"))
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1800dp-xxhdpi")
+    fun customModelOnAnHttpsAddress() = settingsPage("9d-model-https", "MODEL", prepare = customModel("https://my-server.example/v1"))
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h2400dp-xhdpi")
+    fun customModelHttpOnASmallPhoneWithLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            settingsPage("9e-model-http-small-large-text", "MODEL", prepare = customModel("http://192.168.1.20:11434/v1", "sk-secret"))
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1800dp-xxhdpi")
+    fun theHttpAndKeyWarningsAreShownWithoutTappingTheInfoButton() {
+        val vm = customModel("http://192.168.1.20:11434/v1", "sk-secret")()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalStill provides true) { KindlyTheme { SettingsScreen(vm, initialPage = "MODEL") } }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("This connection is not encrypted", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Your key would also travel unencrypted", substring = true).assertIsDisplayed()
     }
 }

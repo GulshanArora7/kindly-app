@@ -769,7 +769,7 @@ fun StepLine(step: StepRecord) {
         if (step.verdict.isNotBlank()) {
             val (back, front) = when (step.verdict) {
                 "Allowed" -> Veil(0.07f) to colors.onSurfaceVariant
-                "You approved" -> Ember.copy(alpha = 0.22f) to OnTint
+                "You approved", "Handed back" -> Ember.copy(alpha = 0.22f) to OnTint
                 else -> colors.error.copy(alpha = 0.18f) to colors.error
             }
             Text(

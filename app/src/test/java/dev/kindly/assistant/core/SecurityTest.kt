@@ -954,7 +954,8 @@ class PictureTest {
     @Test
     fun `tapping a spot is judged by what is under it`() {
         val screen = Screen("com.shop", listOf(UiElement(0, "Button", "Pay now", clickable = true, left = 100, top = 800, right = 900, bottom = 900)))
-        assertTrue(SafetyGate.check(Command.TapAt(500, 850), screen, apps) is Verdict.Confirm)
+        // Paying is the owner's to press, so a tap on the Pay button is handed back and not asked (it used to ask).
+        assertEquals(Verdict.HandBack("\"Pay now\""), SafetyGate.check(Command.TapAt(500, 850), screen, apps))
         assertEquals(Verdict.Allow, SafetyGate.check(Command.TapAt(500, 200), screen, apps))
         assertTrue(SafetyGate.check(Command.TapAt(500, 200, risky = true), screen, apps) is Verdict.Confirm)
     }
@@ -1589,7 +1590,7 @@ class ConnectionsTest {
 
     @Test
     fun `every connection can be described, and look only never opens or changes anything`() {
-        for (connection in Catalog.ALL) {
+        for (connection in Catalog.ALL.filterNot { it.standalone }) { // tools are switched on in Settings, not through an app: ToolsTest covers them
             val app = AppPolicy("pkg.${connection.id}", connection.label, canRead = true, canTap = false, connection = connection.id)
             for (action in connection.actions) {
                 val verdict = SafetyGate.checkUse(Command.Use(connection.id, action.name), Reaches.from(listOf(app)))

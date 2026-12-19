@@ -50,7 +50,10 @@ object RoutineScheduler {
 /** After a restart every alarm is gone, so they are all set again. It never starts a routine itself. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) RoutineScheduler.sync(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            RoutineScheduler.sync(context)
+            ReminderScheduler.sync(context)
+        }
     }
 }
 

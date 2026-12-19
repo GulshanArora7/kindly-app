@@ -1,5 +1,7 @@
 package dev.kindly.assistant.device
 
+import dev.kindly.assistant.core.Patience
+import dev.kindly.assistant.core.Pauses
 import kotlin.math.sqrt
 
 /**
@@ -11,9 +13,11 @@ import kotlin.math.sqrt
  * this does little more than measure loudness. Not safe to share between threads.
  */
 class WakeCapture(
-    private val spotter: KeywordSpotter,
+    private val spotter: NameSpotter,
     /** False when the request will be heard by something else (the phone's own speech service). */
     private val oneBreath: Boolean,
+    /** How long a pause ends the request. Quick, the default, is the fixed 1.1 s this always used. */
+    private val patience: Patience = Patience.QUICK,
 ) {
     sealed interface Event {
         /** Nothing to report. */
@@ -26,7 +30,7 @@ class WakeCapture(
         data object NameOnly : Event
 
         /** The name and a request. [request] is the sound after the name; [whole] includes the name. */
-        class Request(val whole: ShortArray, val request: ShortArray) : Event
+        class Request(val whole: ShortArray, val request: ShortArray, val ranLong: Boolean = false) : Event
     }
 
     private var kept = ShortArray(SAMPLE_RATE * 6)
@@ -57,8 +61,15 @@ class WakeCapture(
 
     fun feed(frame: ShortArray, length: Int = frame.size): Event {
         val level = loudness(frame, length)
-        // The background level falls quickly and rises slowly, so speech does not drag it up.
-        floor = if (floor < 0 || level < floor) level else floor + (level - floor) * 0.01
+        // The background level falls quickly and rises slowly, so speech does not drag it up. Once the name has
+        // been heard it does not rise at all while the sound is speech: a long request with few dips in it would
+        // otherwise lift the level until the speaker no longer counted as speaking, and be cut off part-way.
+        val bar = maxOf(floor * 2.0, MIN_LEVEL)
+        floor = when {
+            floor < 0 || level < floor -> level
+            nameEnd >= 0 && level > bar -> floor
+            else -> floor + (level - floor) * 0.01
+        }
         val loud = level > maxOf(floor * 2.0, MIN_LEVEL)
         return if (nameEnd < 0) watch(frame, length, loud) else collect(frame, length, loud)
     }
@@ -111,9 +122,14 @@ class WakeCapture(
     private fun collect(frame: ShortArray, length: Int, loud: Boolean): Event {
         append(frame, length)
         if (loud) lastLoud = filled
+        // The longer the request has gone on, the longer a pause has to be before it counts as the end.
+        val spokenMillis = if (lastLoud < 0) 0 else ((lastLoud - nameEnd).coerceAtLeast(0) * 1000L / SAMPLE_RATE).toInt()
+        val quietNeeded = Pauses.quietMillis(spokenMillis, QUIET_TO_FINISH_MILLIS, patience) * (SAMPLE_RATE / 1000)
+        val longest = Pauses.longestMillis(oneBreath = true, patience = patience) * (SAMPLE_RATE / 1000)
+        val ranLong = lastLoud >= 0 && filled - lastLoud <= quietNeeded && filled - nameEnd > longest
         val done = when {
             lastLoud < 0 -> filled - heardAt > WAIT_FOR_REQUEST
-            else -> filled - lastLoud > QUIET_TO_FINISH || filled - nameEnd > LONGEST
+            else -> filled - lastLoud > quietNeeded || filled - nameEnd > longest
         }
         if (!done) return Event.None
         val event = if (lastLoud < 0) {
@@ -121,7 +137,7 @@ class WakeCapture(
         } else {
             val to = minOf(filled, lastLoud + TAIL)
             val from = minOf(nameEnd + CUT_AFTER_NAME, to)
-            Event.Request(kept.copyOfRange(maxOf(0, nameStart - LEAD), to), kept.copyOfRange(from, to))
+            Event.Request(kept.copyOfRange(maxOf(0, nameStart - LEAD), to), kept.copyOfRange(from, to), ranLong)
         }
         reset()
         return event
@@ -157,8 +173,7 @@ class WakeCapture(
         private const val GAP_AFTER_NAME = SAMPLE_RATE / 10
         // People pause after the name and in the middle of a sentence. Shorter waits cut requests in half.
         private const val WAIT_FOR_REQUEST = SAMPLE_RATE * 18 / 10
-        private const val QUIET_TO_FINISH = SAMPLE_RATE * 11 / 10
-        private const val LONGEST = SAMPLE_RATE * 20
+        private const val QUIET_TO_FINISH_MILLIS = 1100
         private const val TAIL = SAMPLE_RATE / 5
         private const val LEAD = SAMPLE_RATE / 5
         private const val CUT_AFTER_NAME = 0

@@ -63,7 +63,7 @@ object WakeWord {
     const val NAME = "Kindly"
 
     // The name, and the ways speech recognition commonly mishears it.
-    private val NAMES = setOf("kindly", "kindley", "kindlee", "kindli", "kinley", "kinly", "kindle")
+    val NAMES = setOf("kindly", "kindley", "kindlee", "kindli", "kinley", "kinly", "kindle")
     private val OPENERS = setOf("hey", "ok", "okay", "hi", "hello")
 
     fun match(heard: String): String? {

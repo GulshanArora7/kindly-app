@@ -11,6 +11,12 @@ import java.nio.LongBuffer
 import kotlin.math.exp
 import kotlin.math.ln
 
+/** What [WakeCapture] needs from the name listener, so the capture can be tested without the model. */
+interface NameSpotter {
+    fun reset()
+    fun accept(pcm: ShortArray, length: Int): KeywordSpotter.Hit?
+}
+
 /**
  * Listens for a few chosen phrases in sound that keeps arriving, and reports one within a
  * fraction of a second of it being said. It is a very small speech model (about 5 MB) that only
@@ -28,7 +34,7 @@ class KeywordSpotter(
     /** How sure the model must be, from 0 to 1, averaged over the pieces of the phrase. */
     private val threshold: Float = 0.25f,
     boost: Float = 1.0f,
-) : AutoCloseable {
+) : NameSpotter, AutoCloseable {
     /** A phrase that was heard, and where it sat in the audio fed in since the last [reset], in samples. */
     class Hit(val phrase: String, val startSample: Long, val endSample: Long, val confidence: Float)
 
@@ -81,7 +87,7 @@ class KeywordSpotter(
     }
 
     /** Forgets everything heard so far. Call after a gap in the audio. */
-    fun reset() {
+    override fun reset() {
         features.reset()
         rows.clear()
         held?.close()
@@ -101,7 +107,9 @@ class KeywordSpotter(
     private fun blank() = Hyp(LongArray(contextSize), 0.0, FloatArray(0), IntArray(0), graph.root, 0)
 
     /** Feeds more microphone audio. Returns a phrase if one has just been completed. */
-    fun accept(pcm: ShortArray, length: Int = pcm.size): Hit? {
+    fun accept(pcm: ShortArray): Hit? = accept(pcm, pcm.size)
+
+    override fun accept(pcm: ShortArray, length: Int): Hit? {
         rows += features.accept(pcm, length)
         var hit: Hit? = null
         while (rows.size >= chunk) {

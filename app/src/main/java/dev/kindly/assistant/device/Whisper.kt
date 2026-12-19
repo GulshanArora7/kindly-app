@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import dev.kindly.assistant.core.Patience
 import dev.kindly.assistant.core.SpeechGate
 import dev.kindly.assistant.core.UserFacingException
 import dev.kindly.assistant.core.Wav
@@ -45,7 +46,7 @@ object SpeechCapture {
     private const val FRAME_SAMPLES = SAMPLE_RATE / 50 // 20 ms
 
     /** One spoken phrase with the silence before and after it removed. */
-    class Clip(val pcm: ShortArray) {
+    class Clip(val pcm: ShortArray, /** The speaker was still going at the time limit, so the end of the request is missing. */ val ranLong: Boolean = false) {
         fun wav(): ByteArray {
             val bytes = ByteArray(pcm.size * 2)
             for (i in pcm.indices) {
@@ -59,7 +60,7 @@ object SpeechCapture {
     /** Returns the spoken phrase, or null when nobody spoke. [keepGoing] is checked so a cancel stops the microphone. */
     @SuppressLint("MissingPermission")
     /** With [answer] set, only a short reply spoken close to the phone is returned; anything else is treated as nothing heard. */
-    fun record(answer: Boolean = false, near: Boolean = false, keepGoing: () -> Boolean): Clip? {
+    fun record(answer: Boolean = false, near: Boolean = false, patience: Patience = Patience.QUICK, followUpWaitMillis: Int = 5000, keepGoing: () -> Boolean): Clip? {
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minimum <= 0) throw UserFacingException("The microphone could not be opened.")
         val recorder = AudioRecord(
@@ -70,7 +71,8 @@ object SpeechCapture {
             recorder.release()
             throw UserFacingException("The microphone could not be opened.")
         }
-        val gate = if (answer) SpeechGate.forAnswer() else if (near) SpeechGate.forFollowUp() else SpeechGate()
+        // An answer keeps its own short rule whatever the setting says; only a request is given more patience.
+        val gate = if (answer) SpeechGate.forAnswer() else if (near) SpeechGate.forFollowUp(patience, followUpWaitMillis) else SpeechGate.forRequest(patience)
         var audio = ShortArray(SAMPLE_RATE * 8)
         var filled = 0
         val frame = ShortArray(FRAME_SAMPLES)
@@ -90,7 +92,7 @@ object SpeechCapture {
                         // Keep a fifth of a second either side of the speech; drop the waiting and the trailing quiet.
                         val from = ((gate.speechStartMillis - 200).coerceAtLeast(0) * (SAMPLE_RATE / 1000)).coerceAtMost(filled)
                         val to = ((gate.lastSpeechMillis + 200) * (SAMPLE_RATE / 1000)).coerceIn(from, filled)
-                        return Clip(audio.copyOfRange(from, to))
+                        return Clip(audio.copyOfRange(from, to), ranLong = gate.ranLong)
                     }
                     SpeechGate.State.NOTHING_HEARD -> return null
                     else -> Unit

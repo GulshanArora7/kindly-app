@@ -22,6 +22,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import dev.kindly.assistant.R
 import kotlinx.coroutines.CompletableDeferred
@@ -29,6 +30,19 @@ import kotlin.math.abs
 
 /** What Kindly is showing over other apps. Idle shows nothing at all. */
 enum class BubbleMode { IDLE, LISTENING, WORKING, MESSAGE }
+
+/** The share of the screen's height the words of a question may take before they scroll. */
+private const val QUESTION_SHARE = 0.4
+
+/**
+ * A scroll view that is as tall as its words but never taller than [maxHeight] pixels. The question card
+ * puts the whole text in one, so a long text scrolls and the buttons below it always stay on screen.
+ */
+class CappedScrollView(context: Context, private val maxHeight: Int) : ScrollView(context) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
+    }
+}
 
 /**
  * What Kindly shows over other apps. Nothing while it is idle.
@@ -222,6 +236,9 @@ class Overlay(
         applyVisibility()
     }
 
+    /** True while Kindly is listening on in a shopping session, so the bubble says why the microphone is still open. */
+    var shopping = false
+
     fun render(newMode: BubbleMode, text: String?) {
         if (bar == null) return
         mode = newMode
@@ -233,7 +250,7 @@ class Overlay(
             val busy = newMode == BubbleMode.WORKING
             val listening = newMode == BubbleMode.LISTENING
             fabLabel.visibility = if (busy || listening) View.VISIBLE else View.GONE
-            fabLabel.text = if (busy) "Working · tap to stop" else "Listening…"
+            fabLabel.text = if (busy) "Working · tap to stop" else if (shopping) "Shopping · listening…" else "Listening…"
             fabLabel.background = GradientDrawable().apply {
                 setColor(if (busy) RED else EMBER)
                 cornerRadius = dp(18).toFloat()
@@ -262,7 +279,7 @@ class Overlay(
             setStroke(dp(1), line())
         }
         heading.text = when (newMode) {
-            BubbleMode.LISTENING -> "LISTENING · TAP HERE TO CANCEL"
+            BubbleMode.LISTENING -> if (shopping) "SHOPPING · STILL LISTENING · TAP HERE TO STOP" else "LISTENING · TAP HERE TO CANCEL"
             BubbleMode.WORKING -> if (canSayStop()) "WORKING · TAP HERE OR SAY STOP" else "WORKING · TAP HERE TO STOP"
             else -> "KINDLY"
         }
@@ -358,7 +375,9 @@ class Overlay(
                 setStroke(dp(1), line())
             }
             addView(label)
-            addView(text)
+            // The whole question is shown, however long, so it sits in a box that scrolls once it is taller than
+            // part of the screen. Without that a long text would push the Allow and Cancel buttons off the screen.
+            addView(CappedScrollView(context, (context.resources.displayMetrics.heightPixels * QUESTION_SHARE).toInt()).apply { addView(text) })
             // A small orb and a line of words, so it is never a guess whether a spoken answer will count.
             val ear = OrbView(context, density).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }

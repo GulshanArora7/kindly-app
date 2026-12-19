@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import dev.kindly.assistant.core.Patience
 import dev.kindly.assistant.core.UserFacingException
 import dev.kindly.assistant.core.WakeWord
 import kotlinx.coroutines.CoroutineScope
@@ -29,8 +30,16 @@ class WakeListener(
     private val context: Context,
     private val scope: CoroutineScope,
     private val mayListen: () -> Boolean,
+    /** Whether the phone is locked: a microphone refused there is not tried again until it is unlocked. */
+    private val locked: () -> Boolean = { false },
+    /** Why listening is paused to spare the battery, or null when it is not. Shown on the Hands-free page. */
+    private val savingWhy: () -> String? = { null },
     private val stt: () -> SttConfig,
     private val lock: () -> VoiceLock?,
+    /** How long a pause ends a request, read afresh for each one. */
+    private val patience: () -> Patience = { Patience.QUICK },
+    /** The request ran to the longest that is listened for in one breath. Called, with the words, just before [onCalled]. Main thread. */
+    private val onRanLong: (String) -> Unit = {},
     /** The name has just been heard and the request is being listened to. Main thread. */
     private val onName: () -> Unit,
     /** The request that followed the name; empty when only the name was said. Main thread. */
@@ -56,16 +65,33 @@ class WakeListener(
             }
             try {
                 status.value = READY
+                var blockedOnLock = false
+                var saving = false
                 while (isActive) {
-                    if (!mayListen()) {
+                    // The phone refused the microphone on the lock screen: leave it alone until unlocked.
+                    if (blockedOnLock && !locked()) {
+                        blockedOnLock = false
+                        status.value = READY
+                    }
+                    if (blockedOnLock || !mayListen()) {
+                        if (!blockedOnLock) savingWhy()?.let { status.value = it; saving = true }
                         delay(300)
                         continue
+                    }
+                    if (saving) {
+                        saving = false
+                        status.value = READY
                     }
                     val event = try {
                         listen(spotter)
                     } catch (e: UserFacingException) {
-                        status.value = e.message ?: "The microphone could not be opened."
-                        delay(3000)
+                        if (locked()) {
+                            blockedOnLock = true
+                            status.value = BLOCKED_ON_LOCK
+                        } else {
+                            status.value = e.message ?: "The microphone could not be opened."
+                            delay(3000)
+                        }
                         null
                     }
                     when (event) {
@@ -86,7 +112,7 @@ class WakeListener(
 
     /** Keeps the microphone open until the name is heard and the request after it is complete. */
     @SuppressLint("MissingPermission")
-    private suspend fun listen(spotter: KeywordSpotter): WakeCapture.Event? {
+    private suspend fun listen(spotter: NameSpotter): WakeCapture.Event? {
         val minimum = AudioRecord.getMinBufferSize(WakeCapture.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minimum <= 0) throw UserFacingException("The microphone could not be opened.")
         val recorder = AudioRecord(
@@ -97,26 +123,39 @@ class WakeListener(
             recorder.release()
             throw UserFacingException("The microphone could not be opened. Open Kindly and allow the microphone.")
         }
-        val capture = WakeCapture(spotter, oneBreath = stt().engine.recordsItself)
+        val capture = WakeCapture(spotter, oneBreath = stt().engine.recordsItself, patience = patience())
         val slice = ShortArray(WakeCapture.SLICE)
+        // The microphone is read a tenth of a second at a time, so the processor wakes ten times a second and
+        // not fifty. The sound is still handed on in the same small slices, so the name is heard exactly as before.
+        val chunk = ShortArray(WakeCapture.SLICE * SLICES_PER_READ)
         var named = false
         try {
             recorder.startRecording()
+            // Some phones refuse the microphone without saying so (another app holds it, or the lock
+            // screen blocks it). Treat that like a microphone that would not open, so the loop above
+            // waits before trying again instead of reopening it hundreds of times a second.
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw UserFacingException(MIC_BUSY)
             capture.reset()
             while (scope.isActive && job?.isActive == true && mayListen()) {
-                val read = recorder.read(slice, 0, slice.size)
-                if (read <= 0) break
-                if (named) VoiceLevel.report(slice, read)
-                when (val event = capture.feed(slice, read)) {
-                    is WakeCapture.Event.None -> Unit
-                    is WakeCapture.Event.Named -> {
-                        named = true
-                        status.value = "Heard \"${WakeWord.NAME}\". Listening to the request…"
-                        withContext(Dispatchers.Main) { onName() }
-                    }
-                    else -> {
-                        named = false
-                        return event
+                val got = recorder.read(chunk, 0, chunk.size)
+                if (got <= 0) throw UserFacingException(MIC_BUSY)
+                var at = 0
+                while (at < got) {
+                    val read = minOf(slice.size, got - at)
+                    System.arraycopy(chunk, at, slice, 0, read)
+                    at += read
+                    if (named) VoiceLevel.report(slice, read)
+                    when (val event = capture.feed(slice, read)) {
+                        is WakeCapture.Event.None -> Unit
+                        is WakeCapture.Event.Named -> {
+                            named = true
+                            status.value = "Heard \"${WakeWord.NAME}\". Listening to the request…"
+                            withContext(Dispatchers.Main) { onName() }
+                        }
+                        else -> {
+                            named = false
+                            return event
+                        }
                     }
                 }
             }
@@ -156,7 +195,10 @@ class WakeListener(
         } else {
             "Heard \"${WakeWord.NAME}\", then \"${request.take(60)}\" (${took}s to work out)."
         }
-        withContext(Dispatchers.Main) { onCalled(request) }
+        withContext(Dispatchers.Main) {
+            if (event.ranLong && request.isNotBlank()) onRanLong(request)
+            onCalled(request)
+        }
         delay(1000)
     }
 
@@ -168,6 +210,9 @@ class WakeListener(
 
     companion object {
         private val READY = "Listening for \"${WakeWord.NAME}\"."
+        private const val BLOCKED_ON_LOCK = "This phone does not let Kindly use the microphone on the lock screen. It will listen again once the phone is unlocked."
+        private const val SLICES_PER_READ = 5
+        private const val MIC_BUSY = "The microphone is busy or blocked right now. Trying again in a few seconds."
 
         /** How sure the model must be that it heard the name. Lower catches more and mistakes more. */
         const val THRESHOLD = 0.12f

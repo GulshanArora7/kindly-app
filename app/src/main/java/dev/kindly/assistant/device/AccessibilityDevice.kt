@@ -193,6 +193,11 @@ class AccessibilityDevice(
         }
     }
 
+    override fun appVersion(pkg: String): Long = runCatching {
+        val info = service.packageManager.getPackageInfo(pkg, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    }.getOrDefault(0L)
+
     override fun inCall(): Boolean {
         val mode = (service.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
         return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE
@@ -223,7 +228,10 @@ class AccessibilityDevice(
         }
         return when (ok) {
             true -> "ok"
-            false -> "failed: the phone did not accept this step"
+            // Enter cannot be pressed in every box. Said plainly, so the planner goes for what is on screen instead of trying again.
+            false -> if (command is Command.PressEnter) "failed: Enter could not be pressed in this box. Do not try Enter again here: " +
+                "tap the search button or one of the suggestions on screen instead"
+            else "failed: the phone did not accept this step"
             null -> "failed: that item is no longer on screen"
         }
     }
@@ -255,15 +263,58 @@ class AccessibilityDevice(
             field = frontRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         }
         // Checked again here, as the field that took focus may not be the one the gate looked at.
-        if (field == null || !field.isEditable || field.isPassword) return false
+        val first = field
+        if (first == null || !first.isEditable || first.isPassword) return false
+        // Text put into a box that never took focus is not really "typed": many search boxes ignore it,
+        // and Enter afterwards has nowhere to go. So the box is given focus first, as a finger would.
+        var box: AccessibilityNodeInfo = first
+        if (!first.isFocused) {
+            if (!first.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) first.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            delay(250)
+            // A tap on a search bar often swaps it for the real box; use that one if it is there.
+            val now = frontRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (now != null && now.isEditable && !now.isPassword) box = now
+        }
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val typed = box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (typed) lastTyped = box
+        return typed
+    }
+
+    /** The box last typed into, for an Enter that follows when the phone reports nothing in focus. */
+    private var lastTyped: AccessibilityNodeInfo? = null
+
+    /**
+     * Presses the keyboard's own Search, Go or Enter key, the way a finger would, through the same
+     * connection the keyboard uses (Android 13 and later). Asking the box to "press Enter" directly is
+     * accepted by some apps and then ignored, which leaves the search unsent.
+     */
+    private fun pressKeyboardEnter(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return runCatching {
+            val keyboard = service.inputMethod ?: return false
+            if (!keyboard.currentInputStarted) return false
+            val line = keyboard.currentInputConnection ?: return false
+            val action = (keyboard.currentInputEditorInfo?.imeOptions ?: 0) and android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_NONE && action != android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED) {
+                line.performEditorAction(action)
+            } else {
+                line.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
+                line.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun pressEnter(): Boolean {
+        if (pressKeyboardEnter()) return true
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        val field = frontRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        return field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        val enter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+        val focused = frontRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && focused.performAction(enter)) return true
+        // Nothing in focus, or it would not take Enter: try the box that was just typed into, if it is still there.
+        val last = lastTyped?.takeIf { it.refresh() && it.isEditable && !it.isPassword } ?: return false
+        return last.performAction(enter)
     }
 
     private suspend fun scroll(direction: Direction, node: AccessibilityNodeInfo?): Boolean {

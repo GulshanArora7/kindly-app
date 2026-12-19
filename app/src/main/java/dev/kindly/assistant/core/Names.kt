@@ -6,6 +6,14 @@ package dev.kindly.assistant.core
  * matches exactly and several partly match, the owner is asked instead of a guess being made.
  */
 object Names {
+    /** Words that say what to do, and the usual names of controls. Never somebody's name on a list. */
+    private val NOT_NAMES = setOf(
+        "search", "find", "look", "open", "close", "send", "message", "text", "reply", "call", "ring", "dial", "play", "pause", "stop",
+        "order", "buy", "book", "pay", "add", "remove", "delete", "share", "post", "type", "write", "read", "check", "show", "go",
+        "set", "start", "compare", "scroll", "tap", "select", "choose", "ask", "tell", "new", "more", "all", "menu", "home", "back",
+        "settings", "cart", "account", "profile", "help", "ok", "yes", "no", "done", "next", "cancel", "save", "edit", "filter", "sort",
+    )
+
     /** Lower case, with emoji, punctuation and extra spaces removed, so a name with a heart after it still compares equal to the bare name. */
     fun plain(text: String): String =
         text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
@@ -30,7 +38,10 @@ object Names {
         return screen.elements
             .filter { other ->
                 val name = plain(other.label)
-                name.isNotBlank() && name != chosen && chosen.startsWith("$name ") && said.contains(" $name ")
+                // "Search for shoes" names nobody called Search. A word the owner used to say what to
+                // do, or the plain name of a control every app has, is not a name on a list, so a box
+                // labelled "Search or ask a question" is not a wrong, longer "Search".
+                name.isNotBlank() && name != chosen && chosen.startsWith("$name ") && said.contains(" $name ") && name !in NOT_NAMES
             }
             .maxByOrNull { plain(it.label).length }
     }

@@ -6,6 +6,13 @@ sealed interface Verdict {
     /** Allowed only if the user says yes to [question]. */
     data class Confirm(val question: String) : Verdict
 
+    /**
+     * The step would commit money or a booking, so it is never run, whatever the owner would answer.
+     * The task ends and the owner is told it is ready and which control to press themselves. [what] is
+     * that control, named as the owner will see it, for example "Place order".
+     */
+    data class HandBack(val what: String) : Verdict
+
     /** [advice], when present, is the setting the owner can change to permit this; retrying cannot help. */
     data class Deny(val reason: String, val advice: String? = null) : Verdict
 }
@@ -42,6 +49,8 @@ object SafetyGate {
         screen: Screen,
         policies: List<AppPolicy>,
         readApps: Set<String> = emptySet(),
+        /** Whether the task is an errand (see [Errands]). Only a bare "Book", "Order" or "Confirm" depends on it. */
+        errand: Boolean = false,
     ): Verdict = when (command) {
         // Navigation and talking to the user touch no app content.
         // Remembering only writes a note on this phone, which the owner can read and delete.
@@ -65,17 +74,27 @@ object SafetyGate {
         }
 
         is Command.Scroll -> inApp(screen, policies) { policy ->
-            if (!policy.canTap) Verdict.Deny("tapping and scrolling are turned off for ${policy.label}", "Set ${policy.label} to Navigate or Full help in the Apps tab") else Verdict.Allow
+            // A slide-to-pay control is finished by swiping it, so a swipe aimed at one, or a sideways swipe
+            // on a screen that has one, is the same as pressing it.
+            val aimed = command.target?.let { screen.element(it) }?.takeIf { CommitControl.commits(it, screen, errand) }
+            val sideways = command.direction == Direction.LEFT || command.direction == Direction.RIGHT
+            val slider = aimed ?: if (sideways) CommitControl.sliderOn(screen) else null
+            when {
+                !policy.canTap -> Verdict.Deny("tapping and scrolling are turned off for ${policy.label}", "Set ${policy.label} to Navigate or Full help in the Apps tab")
+                slider != null -> commit(slider, policy)
+                else -> Verdict.Allow
+            }
         }
 
-        is Command.Tap -> pointer(command.target, command.risky, "tap", screen, policies)
-        is Command.LongPress -> pointer(command.target, command.risky, "long-press", screen, policies)
+        is Command.Tap -> pointer(command.target, command.risky, "tap", screen, policies, errand)
+        is Command.LongPress -> pointer(command.target, command.risky, "long-press", screen, policies, errand)
 
         is Command.TapAt -> inApp(screen, policies) { policy ->
             val under = screen.elementAt(command.x, command.y)
             when {
                 !policy.canTap -> Verdict.Deny("tapping and scrolling are turned off for ${policy.label}", "Set ${policy.label} to Navigate or Full help in the Apps tab")
                 !seesPictures(policy) -> Verdict.Deny("pictures of the screen are turned off for ${policy.label}", "Turn on \"See the screen as a picture\" for ${policy.label} in the Apps tab")
+                under != null && CommitControl.commits(under, screen, errand) -> commit(under, policy)
                 else -> decide(
                     // Whatever is known to be under the spot is judged the same way as a numbered item.
                     command.risky || (under != null && (SENSITIVE.containsMatchIn("${under.label} ${words(under.id)}") || SENSITIVE_HI.any { under.label.contains(it) })),
@@ -92,10 +111,13 @@ object SafetyGate {
                 !policy.canType -> Verdict.Deny("typing is turned off for ${policy.label}", "Set ${policy.label} to Full help in the Apps tab to allow typing")
                 element == null -> Verdict.Deny("there is no item ${command.target} on screen")
                 element.password -> Verdict.Deny("password fields are never filled in")
+                // Card numbers, expiry dates, CVVs, PINs and one-time codes are the owner's to enter, in any task.
+                CommitControl.isPaymentField(element) -> Verdict.Deny("card details, PINs and codes are never typed in for you")
                 else -> decide(
                     command.risky || carried,
                     policy,
-                    "type \"${command.text.take(60)}\" in ${policy.label}",
+                    // The whole text: a cut one would leave the rest to be typed unseen.
+                    "type \"${command.text}\" in ${policy.label}",
                     if (carried) " It may include something read in another app." else "",
                 )
             }
@@ -108,7 +130,12 @@ object SafetyGate {
                 // Enter in a message box sends the message.
                 val focused = screen.elements.firstOrNull { it.focused && it.editable }
                 val sends = focused != null && MESSAGE_FIELD.containsMatchIn("${focused.text} ${focused.hint} ${words(focused.id)}")
-                decide(command.risky || sends, policy, "press Enter in ${policy.label}, which may send what was typed")
+                // Enter in a card, PIN or code field submits the payment.
+                if (focused != null && CommitControl.isPaymentField(focused)) {
+                    if (policy.blockSensitive) blocked(policy) else Verdict.HandBack("Enter in the payment field")
+                } else {
+                    decide(command.risky || sends, policy, "press Enter in ${policy.label}, which may send what was typed")
+                }
             }
         }
     }
@@ -130,12 +157,13 @@ object SafetyGate {
 
     fun seesPictures(policy: AppPolicy): Boolean = policy.canSee && policy.canRead && AppRules.risk(policy.pkg) == AppRisk.NORMAL
 
-    private fun pointer(target: Int, risky: Boolean, verb: String, screen: Screen, policies: List<AppPolicy>): Verdict =
+    private fun pointer(target: Int, risky: Boolean, verb: String, screen: Screen, policies: List<AppPolicy>, errand: Boolean): Verdict =
         inApp(screen, policies) { policy ->
             val element = screen.element(target)
             when {
                 !policy.canTap -> Verdict.Deny("tapping and scrolling are turned off for ${policy.label}", "Set ${policy.label} to Navigate or Full help in the Apps tab")
                 element == null -> Verdict.Deny("there is no item $target on screen")
+                CommitControl.commits(element, screen, errand) -> commit(element, policy)
                 else -> {
                     // A send button is often just an arrow with no words; its internal name still says "send".
                     val name = element.label.ifBlank { words(element.id) }.take(60)
@@ -157,8 +185,14 @@ object SafetyGate {
         return then(policy)
     }
 
+    /** A control that commits money or a booking: refused where sensitive steps are blocked, otherwise the owner's to press. */
+    private fun commit(element: UiElement, policy: AppPolicy): Verdict =
+        if (policy.blockSensitive) blocked(policy) else Verdict.HandBack("\"${CommitControl.nameOf(element)}\"")
+
+    private fun blocked(policy: AppPolicy): Verdict = Verdict.Deny("sending, paying and deleting are blocked for ${policy.label}")
+
     private fun decide(sensitive: Boolean, policy: AppPolicy, what: String, note: String = ""): Verdict = when {
-        sensitive && policy.blockSensitive -> Verdict.Deny("sending, paying and deleting are blocked for ${policy.label}")
+        sensitive && policy.blockSensitive -> blocked(policy)
         sensitive || policy.confirmEveryStep -> Verdict.Confirm("Should I $what?$note")
         else -> Verdict.Allow
     }

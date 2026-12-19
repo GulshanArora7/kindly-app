@@ -24,12 +24,16 @@ import androidx.compose.foundation.layout.height
 import dev.kindly.assistant.core.Command
 import dev.kindly.assistant.core.Connection
 import dev.kindly.assistant.core.ConnectionAction
+import dev.kindly.assistant.core.Catalog
+import dev.kindly.assistant.core.Reach
 import dev.kindly.assistant.core.Reaches
 import dev.kindly.assistant.core.SafetyGate
 import dev.kindly.assistant.core.Verdict
 import dev.kindly.assistant.device.Look
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
+import android.content.Intent
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -39,9 +43,13 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import dev.kindly.assistant.R
@@ -100,9 +108,14 @@ import dev.kindly.assistant.core.EntryKind
 import dev.kindly.assistant.core.ProfileEntry
 import dev.kindly.assistant.core.ReplyLanguage
 import dev.kindly.assistant.core.Routines
+import dev.kindly.assistant.core.Lane
+import dev.kindly.assistant.core.Shopping
+import dev.kindly.assistant.core.Triggers
 import dev.kindly.assistant.core.Tone
+import dev.kindly.assistant.core.Patience
 import dev.kindly.assistant.core.VoiceStrictness
 import dev.kindly.assistant.data.Provider
+import dev.kindly.assistant.llm.LlmFactory
 import dev.kindly.assistant.data.RunRecord
 import dev.kindly.assistant.device.SttEngine
 import kotlinx.coroutines.delay
@@ -243,6 +256,7 @@ private fun starterPolicy(app: InstalledApp): AppPolicy {
         canType = false,
         blockSensitive = sensitive,
         confirmEveryStep = sensitive,
+        shopping = Shopping.isKnown(app.pkg),
     )
 }
 
@@ -624,6 +638,11 @@ private fun ScreenOptions(policy: AppPolicy, onChange: (AppPolicy) -> Unit) {
             policy.confirmEveryStep,
         ) { onChange(policy.copy(confirmEveryStep = it)) }
     }
+    SwitchRow(
+        "This is a shopping app",
+        "Kindly keeps listening for 20 seconds after each answer here, until you say \"done\". It never pays for you.",
+        policy.shopping,
+    ) { onChange(policy.copy(shopping = it)) }
     if (AppRules.risk(policy.pkg) == AppRisk.NORMAL) {
         SwitchRow(
             "See the screen as a picture",
@@ -796,6 +815,7 @@ private fun RunCard(run: RunRecord) {
                 buildString {
                     append(DateUtils.getRelativeTimeSpanString(run.startedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS))
                     if (run.dryRun) append(" · dry run")
+                    Lane.of(run.steps.map { it.what })?.let { append(" · $it") }
                     if (run.steps.isNotEmpty()) append(" · ${run.steps.size} ${if (run.steps.size == 1) "step" else "steps"}")
                     if (run.totalMillis >= 1000) {
                         append(" · took ${run.totalMillis / 1000}s")
@@ -917,9 +937,11 @@ private enum class SettingsPage(val title: String, val blurb: String) {
     PROFILE("Profile", "Who you are to Kindly"),
     MODEL("Model", "Which AI does the thinking"),
     VOICE("Voice and speech", "How it hears you and speaks"),
+    HANDS_FREE("Hands-free", "When it listens, and to whom"),
     SAFETY("Safety", "Limits and locks"),
     CALLS("Phone calls", "Calling your contacts"),
-    ROUTINES("Routines", "Things it does at set times"),
+    TOOLS("Tools", "What Kindly can do without opening an app"),
+    ROUTINES("Routines and triggers", "Things it does at set times, or when a message arrives"),
     PRIVACY("Privacy", "What is sent, and what never is"),
 }
 
@@ -936,8 +958,8 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
     // Most settings take effect the moment they are changed. This shows that it happened.
     val stored = listOf(
         vm.provider, vm.dryRun, vm.protectSettings, vm.dailyLimit, vm.speakReplies, vm.voiceConfirm, vm.conversation,
-        vm.floatingButton, vm.allowCalls, vm.wakeWord, vm.voiceLock, vm.voiceStrictness, vm.sttEngine,
-        vm.profile, vm.routines, vm.policies, vm.modelNote == "Saved.", vm.sttUnsaved,
+        vm.floatingButton, vm.allowCalls, vm.tools, vm.wakeWord, vm.wakeWhileLocked, vm.useFastModel, vm.instantCommands, vm.weatherDirect, vm.interruptByVoice, vm.voiceLock, vm.voiceStrictness, vm.patience, vm.sttEngine,
+        vm.profile, vm.routines, vm.triggers, vm.policies, vm.modelNote == "Saved.", vm.sttUnsaved,
     ).hashCode()
     var justSaved by remember { mutableStateOf(false) }
     var seen by remember { mutableStateOf(stored) }
@@ -964,6 +986,7 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
             SavedLine(justSaved)
             LookPicker(vm)
             SettingsPage.entries.forEach { item -> HubRow(item, status(item, vm)) { open = item.name } }
+            BuildLine()
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                 GlassDot(size = 48.dp, modifier = Modifier.clip(CircleShape).clickable { open = null }) {
@@ -980,9 +1003,11 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
                 when (page) {
                     SettingsPage.MODEL -> ModelSettings(vm, onAskForCalls)
                     SettingsPage.VOICE -> VoiceSettings(vm, onAskForCalls)
+                    SettingsPage.HANDS_FREE -> HandsFreeSettings(vm)
                     SettingsPage.SAFETY -> SafetySettings(vm, onAskForCalls)
                     SettingsPage.CALLS -> CallSettings(vm, onAskForCalls)
-                    SettingsPage.ROUTINES -> RoutineSettings(vm)
+                    SettingsPage.TOOLS -> ToolSettings(vm)
+                    SettingsPage.ROUTINES -> RoutineSettings(vm, onOpenTools = { open = SettingsPage.TOOLS.name })
                     SettingsPage.PROFILE -> ProfileSettings(vm, onAskForCalls)
                     SettingsPage.PRIVACY -> PrivacySettings(vm, onAskForCalls)
                 }
@@ -1100,6 +1125,21 @@ private fun SaveBar(dirty: Boolean, saved: String, onSave: () -> Unit, beside: (
  * Switches and choices are kept the moment they change. This slides in for a moment to say so,
  * and is otherwise not there at all.
  */
+/** Which version this is, and for a test build when it was built. */
+@Composable
+private fun BuildLine() {
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
+    val built = stringResource(R.string.build_stamp)
+    Text(
+        "Kindly $version" + if (built.isBlank()) "" else " · built $built",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
 @Composable
 private fun SavedLine(justSaved: Boolean) {
     AnimatedVisibility(visible = justSaved) {
@@ -1119,22 +1159,31 @@ private fun status(page: SettingsPage, vm: MainViewModel): String = when (page) 
         !vm.modelReady -> "Needs a model and a key"
         else -> "${vm.provider.label} · ${vm.model}"
     }
-    SettingsPage.VOICE -> vm.sttEngine.label + (if (vm.voiceLock) " · only your voice" else "") + (if (vm.wakeWord) " · hands-free" else "")
+    SettingsPage.VOICE -> vm.sttEngine.label + " · waits: ${vm.patience.label.lowercase()}"
+    SettingsPage.HANDS_FREE -> listOfNotNull(
+        if (vm.wakeWord) "Say \"Kindly\"" else null,
+        if (vm.floatingButton) "button on screen" else null,
+        if (vm.voiceLock) "only your voice" else null,
+    ).joinToString(" · ").ifBlank { "Off" }
     SettingsPage.SAFETY -> (if (vm.dryRun) "Dry run on" else "Acting for real") + " · ${vm.usedToday} of ${vm.dailyLimit} requests today"
     SettingsPage.CALLS -> when {
         !vm.allowCalls -> "Off"
         !vm.callPermissions -> "Needs permissions"
         else -> "On · asks before every call"
     }
+    SettingsPage.TOOLS -> when (val on = vm.tools.size) {
+        0 -> "All off"
+        else -> Catalog.TOOLS.filter { it.id in vm.tools }.joinToString(", ") { it.label }.ifBlank { "$on on" }
+    }
     SettingsPage.PROFILE -> when {
         vm.profile.displayName.isBlank() && vm.profile.entries.isEmpty() -> "Tell Kindly who you are"
         vm.profile.entries.isEmpty() -> vm.profile.displayName
         else -> listOf(vm.profile.displayName, "${vm.profile.entries.size} things known").filter { it.isNotBlank() }.joinToString(" · ")
     }
-    SettingsPage.ROUTINES -> when (val on = vm.routines.count { it.enabled }) {
-        0 -> if (vm.routines.isEmpty()) "None yet" else "All switched off"
-        1 -> "1 routine on"
-        else -> "$on routines on"
+    SettingsPage.ROUTINES -> when (val on = vm.routines.count { it.enabled } + vm.triggers.count { it.enabled }) {
+        0 -> if (vm.routines.isEmpty() && vm.triggers.isEmpty()) "None yet" else "All switched off"
+        1 -> "1 on"
+        else -> "$on on"
     }
     SettingsPage.PRIVACY -> page.blurb
 }
@@ -1157,8 +1206,10 @@ private fun HubRow(page: SettingsPage, status: String, onOpen: () -> Unit) {
             when (page) {
                 SettingsPage.MODEL -> Icon(Icons.Filled.Build, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 SettingsPage.VOICE -> Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                SettingsPage.HANDS_FREE -> Icon(Icons.Filled.Notifications, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 SettingsPage.SAFETY -> Icon(KindlyIcons.Shield(false), contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
                 SettingsPage.CALLS -> Icon(Icons.Filled.Call, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                SettingsPage.TOOLS -> Icon(Icons.Filled.Star, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 SettingsPage.PROFILE -> Icon(Icons.Filled.Person, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 SettingsPage.ROUTINES -> Icon(Icons.Filled.DateRange, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 SettingsPage.PRIVACY -> Icon(Icons.Filled.Info, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -1194,11 +1245,30 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                     onValueChange = vm::updateCustomBaseUrl,
                     label = { Text("Server address") },
                     placeholder = { Text("https://my-server.example/v1") },
-                    supportingText = { Text("Must start with https://") },
+                    supportingText = {
+                        Text(
+                            if (LlmFactory.isPlainHttp(vm.customBaseUrl)) {
+                                "Plain http is only for a computer on your own home network (such as http://192.168.1.20:11434/v1)."
+                            } else {
+                                "Start with https://, or http:// for a computer on your home network."
+                            },
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (LlmFactory.isPlainHttp(vm.customBaseUrl)) {
+                    // Warnings, not explanations: shown always, not hidden behind the card's "i".
+                    Text(
+                        "This connection is not encrypted. Use it only on a network you trust: anyone on the same network could see what " +
+                            "is sent. It will not work away from home.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.tertiary,
+                    )
+                    if (vm.apiKey.isNotBlank()) {
+                        Text("Your key would also travel unencrypted. Leave the key empty if the model does not need one.", style = MaterialTheme.typography.bodySmall, color = colors.tertiary)
+                    }
+                }
             }
             OutlinedTextField(
                 value = vm.model,
@@ -1207,6 +1277,21 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 placeholder = { Text(vm.provider.modelHint) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = vm.fastModel,
+                onValueChange = vm::updateFastModel,
+                label = { Text("Fast model (optional)") },
+                placeholder = { Text("A quicker model from the same account") },
+                supportingText = { Text("For plain questions only. Work in your apps always uses the model above. Leave empty for one model.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SwitchRow(
+                "Use the fast model for plain questions",
+                "",
+                vm.useFastModel,
+                vm::updateUseFastModel,
             )
             OutlinedTextField(
                 value = vm.apiKey,
@@ -1222,6 +1307,7 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            SetupCodeRow(vm)
             SaveBar(dirty = vm.modelUnsaved, saved = "Your model and key are saved.", onSave = { vm.saveModel() }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = vm::testModel, enabled = !vm.modelTesting) { Text("Test connection") }
@@ -1236,62 +1322,81 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
         }
 }
 
+/** Two buttons on the Model page: hand this phone's setup to someone, or take one that was sent. */
+@Composable
+private fun SetupCodeRow(vm: MainViewModel) {
+    val context = LocalContext.current
+    var sharing by remember { mutableStateOf(false) }
+    var using by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = { using = true }) { Text("I have a setup code") }
+        if (vm.modelReady && !vm.modelUnsaved) OutlinedButton(onClick = { sharing = true }) { Text("Share my setup") }
+    }
+    if (sharing) {
+        var password by remember { mutableStateOf("") }
+        var code by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { sharing = false },
+            confirmButton = {
+                val made = code
+                if (made == null) TextButton(onClick = { vm.makeSetupCode(password) { code = it } }) { Text("Make the code") }
+                else TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, made)
+                    context.startActivity(Intent.createChooser(send, "Send the setup code"))
+                }) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { sharing = false }) { Text("Close") } },
+            title = { Text("Share my setup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (code == null) {
+                        Text("The code holds your model, your key, your tools and your allowed apps. Anyone who has it can use your key, so send it only to people you trust.")
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Password (recommended)") },
+                            supportingText = { Text("Tell them the password another way, not in the same message.") },
+                        )
+                    } else {
+                        Text(if (password.isBlank()) "No password was set, so the message alone is enough to use your key." else "Made. They will need the password you chose.")
+                        Text(code.orEmpty().take(60) + "…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+        )
+    }
+    if (using) {
+        var code by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        var done by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { using = false },
+            confirmButton = {
+                if (done) TextButton(onClick = { using = false }) { Text("Close") }
+                else TextButton(onClick = { vm.useSetupCode(code, password) { said, ok -> note = said; done = ok } }, enabled = code.isNotBlank()) { Text("Use it") }
+            },
+            dismissButton = { if (!done) TextButton(onClick = { using = false }) { Text("Cancel") } },
+            title = { Text("I have a setup code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!done) {
+                        Text("Paste the code you were sent. It sets the model and key Kindly uses, so only use one from someone you trust.")
+                        OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Setup code") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it }, label = { Text("Password, if it has one") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (note.isNotBlank()) Text(note, color = if (done) Chosen else MaterialTheme.colorScheme.tertiary)
+                }
+            },
+        )
+    }
+}
+
 @Composable
 private fun VoiceSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-        SectionCard("Only respond to my voice") {
-            if (vm.voiceEnrolled) {
-                SwitchRow(
-                    "Only respond to my voice",
-                    "",
-                    if (vm.sttEngine.canCheckVoice) "" else "Needs Whisper through a service on this Android version",
-                    vm.voiceLock,
-                    vm::updateVoiceLock,
-                )
-                Heading("How sure it must be")
-                Choices {
-                    VoiceStrictness.entries.forEach { level ->
-                        Choice(level.label, vm.voiceStrictness == level) { vm.updateVoiceStrictness(level) }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = vm::startEnrolment) { Text("Record again") }
-                    TextButton(onClick = vm::forgetVoice) { Text("Delete my voiceprint", color = colors.error) }
-                }
-            } else {
-                Button(onClick = vm::startEnrolment) { Text("Set up my voice") }
-            }
-            Note("It is not a lock: a recording of your voice could pass.")
-        }
-        SectionCard("Hands-free") {
-            SwitchRow(
-                "Say \"Kindly\" to start",
-                "Listens only while the phone is unlocked and the screen is on. What it hears stays on the phone.",
-                vm.wakeWord,
-                vm::updateWakeWord,
-            )
-            if (vm.wakeWord) {
-                val running by vm.service.collectAsState()
-                val heard by (running?.handsFreeStatus ?: remember { MutableStateFlow("Turn on Kindly assistant in Accessibility settings.") }).collectAsState()
-                Column(Modifier.fillMaxWidth().glass(radius = 14.dp, lifted = true).padding(12.dp)) {
-                    Text("What it last heard", style = MaterialTheme.typography.labelLarge, color = Ember)
-                    Text(heard, style = MaterialTheme.typography.bodyMedium, color = Chalk)
-                }
-            }
-        }
-
-        // For looking into "it misheard me": what the microphone captured last, and what was made of it.
-        val recording by LastHeard.latest.collectAsState()
-        recording?.let { last ->
-            SectionCard("Last recording") {
-                Text("\"${last.words.ifBlank { "nothing" }}\"", style = MaterialTheme.typography.bodyLarge, color = Chalk)
-                Text("${"%.1f".format(last.seconds)} s · ${last.from}", style = MaterialTheme.typography.bodySmall, color = Mist)
-                val context = LocalContext.current
-                OutlinedButton(onClick = { LastHeard.share(context.applicationContext) }) { Text("Share recording") }
-                Note("Kept in memory only, and replaced by the next one. It leaves the phone only if you share it.")
-            }
-        }
-
         SectionCard("Speech recognition", unsaved = vm.sttUnsaved) {
             Heading("What turns your voice into words")
             SttEngine.entries.forEach { engine ->
@@ -1345,6 +1450,15 @@ private fun VoiceSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
             )
             SaveBar(dirty = vm.sttUnsaved, saved = "Your speech service settings are saved.", onSave = vm::saveStt)
         }
+        SectionCard("How long Kindly waits while you speak") {
+            Choices {
+                Patience.entries.forEach { level -> Choice(level.label, vm.patience == level) { vm.updatePatience(level) } }
+            }
+            Note(
+                vm.patience.blurb + " Answers to a yes-or-no question are not affected. " +
+                    "If Kindly stops listening before you finish, choose Patient.",
+            )
+        }
         SectionCard("Voice") {
             SwitchRow("Speak replies", "", vm.speakReplies, vm::updateSpeakReplies)
             SwitchRow(
@@ -1382,18 +1496,88 @@ private fun VoiceSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                     }
                 }
                 if (models.any { it.inUse }) {
-                    Note("To remove a model that is in use, first switch to another speech engine above, or turn off \"Only respond to my voice\".")
+                    Note("To remove a model that is in use, first switch to another speech engine above, or turn off \"Only respond to my voice\" on the Hands-free page.")
                 }
             }
         }
-        SectionCard("Controls over other apps") {
+}
+
+/** When Kindly listens without being touched, and whose voice it answers to. */
+@Composable
+private fun HandsFreeSettings(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+        SectionCard("Hands-free") {
+            SwitchRow(
+                "Say \"Kindly\" to start",
+                "Listens only while the phone is unlocked and the screen is on. What it hears stays on the phone.",
+                vm.wakeWord,
+                vm::updateWakeWord,
+            )
             SwitchRow(
                 "Keep a button on screen",
-                "",
+                "A small round button over your other apps, to tap and talk without saying the name.",
                 vm.floatingButton,
                 vm::updateFloatingButton,
             )
+            SwitchRow(
+                "Answer on the lock screen",
+                "With the screen on but locked, Kindly still answers to its name, only to take a reminder or a note and to look something up. " +
+                    "It opens no app and reads no messages until you unlock. Reading your reminders back needs \"only my voice\" on.",
+                vm.wakeWhileLocked,
+                vm::updateWakeWhileLocked,
+            )
+            SwitchRow(
+                "Interrupt Kindly by voice",
+                "Say \"Kindly\" or \"stop\" while Kindly is talking to cut it short. It listens while Kindly speaks, so it uses more battery. With \"only my voice\" on, it must be your voice.",
+                vm.interruptByVoice,
+                vm::updateInterruptByVoice,
+            )
+            if (vm.wakeWord) {
+                val running by vm.service.collectAsState()
+                val heard by (running?.handsFreeStatus ?: remember { MutableStateFlow("Turn on Kindly assistant in Accessibility settings.") }).collectAsState()
+                Column(Modifier.fillMaxWidth().glass(radius = 14.dp, lifted = true).padding(12.dp)) {
+                    Text("What it last heard", style = MaterialTheme.typography.labelLarge, color = Ember)
+                    Text(heard, style = MaterialTheme.typography.bodyMedium, color = Chalk)
+                }
+            }
         }
+
+        SectionCard("Only respond to my voice") {
+            if (vm.voiceEnrolled) {
+                SwitchRow(
+                    "Only respond to my voice",
+                    "",
+                    if (vm.sttEngine.canCheckVoice) "" else "Needs Whisper through a service on this Android version",
+                    vm.voiceLock,
+                    vm::updateVoiceLock,
+                )
+                Heading("How sure it must be")
+                Choices {
+                    VoiceStrictness.entries.forEach { level ->
+                        Choice(level.label, vm.voiceStrictness == level) { vm.updateVoiceStrictness(level) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = vm::startEnrolment) { Text("Record again") }
+                    TextButton(onClick = vm::forgetVoice) { Text("Delete my voiceprint", color = colors.error) }
+                }
+            } else {
+                Button(onClick = vm::startEnrolment) { Text("Set up my voice") }
+            }
+            Note("It is not a lock: a recording of your voice could pass.")
+        }
+        // For looking into "it misheard me": what the microphone captured last, and what was made of it.
+        val recording by LastHeard.latest.collectAsState()
+        recording?.let { last ->
+            SectionCard("Last recording") {
+                Text("\"${last.words.ifBlank { "nothing" }}\"", style = MaterialTheme.typography.bodyLarge, color = Chalk)
+                Text("${"%.1f".format(last.seconds)} s · ${last.from}", style = MaterialTheme.typography.bodySmall, color = Mist)
+                val context = LocalContext.current
+                OutlinedButton(onClick = { LastHeard.share(context.applicationContext) }) { Text("Share recording") }
+                Note("Kept in memory only, and replaced by the next one. It leaves the phone only if you share it.")
+            }
+        }
+
     EnrolmentDialog(vm)
 }
 
@@ -1452,9 +1636,117 @@ private fun CallSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
         }
 }
 
-/** Things Kindly does at set times. */
+/**
+ * The phone tools: one card each, with how far it may go. A tool that needs something more from
+ * the owner (a permission, a key) adds its own rows through [ToolExtras].
+ */
 @Composable
-private fun RoutineSettings(vm: MainViewModel) {
+private fun ToolSettings(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+    if (Catalog.TOOLS.isEmpty()) {
+        SectionCard("Tools") { Text("None yet.", color = colors.onSurfaceVariant) }
+        return
+    }
+    SectionCard("Instant answers") {
+        SwitchRow(
+            "Answer simple things at once",
+            "Time, date, sums, battery, torch, volume, play and pause, timers and alarms. Done on the phone, with no model.",
+            vm.instantCommands,
+            vm::updateInstantCommands,
+        )
+        SwitchRow(
+            "Weather, straight from a weather service",
+            "Asks Open-Meteo directly. Only the place name you say is sent.",
+            vm.weatherDirect,
+            vm::updateWeatherDirect,
+        )
+    }
+    Catalog.TOOLS.forEach { tool ->
+        val reach = vm.tools[tool.id] ?: Reach.OFF
+        SectionCard(tool.label) {
+            Text(tool.what, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Choices(Modifier.padding(top = 4.dp)) {
+                Choice("Off", reach == Reach.OFF) { vm.updateTool(tool.id, Reach.OFF) }
+                // A tool with nothing to read has no "look only".
+                if (!tool.onlyActs) Choice("Look only", reach == Reach.LOOK) { vm.updateTool(tool.id, Reach.LOOK) }
+                if (tool.actions.any { it.changes }) Choice("Look and act", reach == Reach.ACT) { vm.updateTool(tool.id, Reach.ACT) }
+            }
+            if (reach != Reach.OFF) ToolExtras(tool.id, vm)
+        }
+    }
+}
+
+/** Extra rows for one tool, shown while it is on. Each tool adds its own branch here. */
+@Composable
+private fun ToolExtras(id: String, vm: MainViewModel) {
+    when (id) {
+        "notifications" -> {
+            val context = LocalContext.current
+            val colors = MaterialTheme.colorScheme
+            Text(
+                if (vm.notificationAccess) "Notification access is on." else "Notification access is not given yet. Android asks for this separately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (vm.notificationAccess) colors.onSurfaceVariant else colors.error,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {
+                Text(if (vm.notificationAccess) "Open notification access" else "Give notification access")
+            }
+            if (!vm.notificationAccess) {
+                // Android blocks this permission for an app installed from a downloaded file until the owner
+                // lifts the block, and says only "restricted setting". This is where to lift it.
+                Text(
+                    "If Android says this is restricted for your security: open Kindly's App info, tap the three dots at the top right, " +
+                        "choose \"Allow restricted settings\", then come back and tap the button above again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }) { Text("Open Kindly's App info") }
+            }
+        }
+        "reminders" -> ReminderExtras()
+        "answers" -> AnswersExtras(vm)
+        else -> Unit
+    }
+}
+
+/** Web answers: which service finds the pages, and the key for the one that needs it. */
+@Composable
+private fun AnswersExtras(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+    Heading("Which search to use")
+    Choices {
+        Choice("DuckDuckGo, no key", !vm.searchUsesBrave) { vm.updateSearchService(false) }
+        Choice("Brave, with your key", vm.searchUsesBrave) { vm.updateSearchService(true) }
+    }
+    if (!vm.searchUsesBrave) {
+        Text("DuckDuckGo needs nothing from you, but it is not made for this and may stop working without notice. If it does, Kindly says so.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    } else {
+        Text("Brave Search gives steadier results. Its free plan needs a key from brave.com/search/api.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        OutlinedTextField(
+            value = vm.searchKey,
+            onValueChange = vm::editSearchKey,
+            label = { Text("Brave Search key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OutlinedButton(onClick = vm::testSearch, enabled = !vm.searchTesting) { Text(if (vm.searchTesting) "Testing…" else "Save and test") }
+    vm.searchNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.tertiary) }
+    Text("A search goes to the service you chose, and a page address goes to that site. Page text goes to your model.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+}
+
+/** Things Kindly does at set times, and when a chosen notification arrives. */
+@Composable
+private fun RoutineSettings(vm: MainViewModel, onOpenTools: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var text by remember { mutableStateOf("") }
     var time by remember { mutableStateOf("") }
@@ -1502,6 +1794,83 @@ private fun RoutineSettings(vm: MainViewModel) {
             },
             enabled = text.isNotBlank() && parsed != null,
         ) { Text("Add routine") }
+    }
+
+    TriggerCards(vm, onOpenTools)
+}
+
+/** Things Kindly does when a notification arrives from a chosen app, and optionally a chosen person. */
+@Composable
+private fun TriggerCards(vm: MainViewModel, onOpenTools: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val toolOn = (vm.tools["notifications"] ?: Reach.OFF) != Reach.OFF
+    val apps = Triggers.choices(vm.policies)
+    var app by remember { mutableStateOf<String?>(null) }
+    var sender by remember { mutableStateOf("") }
+    var request by remember { mutableStateOf("") }
+    val chosen = apps.firstOrNull { it.pkg == app }
+    val usable = Triggers.usable(sender, request)
+
+    SectionCard("Your triggers") {
+        Text(
+            "A trigger starts when a notification arrives from the app (and person) you chose. It looks only at who it is from, never at the words, and it only ever does what you wrote here. " +
+                "It reads and speaks; anything else asks for your tap, and a spoken yes is not taken. If your phone is locked, you are on a call, or Kindly is busy, nothing happens and it is not saved for later; the notification is still there. " +
+                "At most ${Triggers.PER_HOUR} an hour for each, and ${Triggers.ALL_PER_HOUR} an hour in all, with a short gap after each.",
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+        )
+        if (!toolOn) {
+            Text("Triggers need the Notifications tool, which is off. Kindly will not switch it on for you.", style = MaterialTheme.typography.bodySmall, color = colors.error)
+            TextButton(onClick = onOpenTools) { Text("Open Tools") }
+        }
+        if (!vm.notificationAccess) {
+            Text("Triggers need notification access, which is not given yet. Android asks for this separately.", style = MaterialTheme.typography.bodySmall, color = colors.error)
+            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Give notification access") }
+        }
+        if (vm.triggers.isEmpty()) Text("None yet.", color = colors.onSurfaceVariant)
+        vm.triggers.forEach { trigger ->
+            Column(Modifier.fillMaxWidth().glass(radius = 16.dp, lifted = true).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (trigger.sender.isBlank()) "Anything from ${trigger.app}" else "${trigger.sender} on ${trigger.app}",
+                            style = MaterialTheme.typography.labelLarge, color = Ember,
+                        )
+                        Text(trigger.text, style = MaterialTheme.typography.bodyLarge, color = Chalk)
+                    }
+                    TextButton(onClick = { vm.removeTrigger(trigger) }) { Text("Delete", color = colors.error) }
+                }
+                SwitchRow("On", "", Triggers.quietBecause(trigger, vm.policies).orEmpty(), trigger.enabled) { vm.setTriggerEnabled(trigger, it) }
+                SwitchRow("Ask before starting", "", trigger.askFirst) { vm.setTriggerAskFirst(trigger, it) }
+            }
+        }
+    }
+
+    SectionCard("Add a trigger") {
+        if (apps.isEmpty()) {
+            Text("Allow an app that Kindly may read in the Apps tab first. Banking, payment and system apps are never offered.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        } else {
+            Text("Which app?", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Choices { apps.forEach { Choice(it.label, it.pkg == app) { app = it.pkg } } }
+        }
+        OutlinedTextField(
+            value = sender, onValueChange = { sender = it }, label = { Text("From whom? (optional)") },
+            placeholder = { Text("Mum") },
+            supportingText = { Text("The name exactly as it appears on the notification. For a group chat, the group's name. Leave empty for anyone in the app.") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = request, onValueChange = { request = it }, label = { Text("What should it do?") },
+            placeholder = { Text("Read me the new message") }, modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = {
+                chosen?.let { vm.addTrigger(it, sender, request) }
+                sender = ""
+                request = ""
+            },
+            enabled = chosen != null && usable,
+        ) { Text("Add trigger") }
     }
 }
 
@@ -1635,9 +2004,41 @@ private fun PrivacySettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
             Shield(true, "Stops when the phone locks", "It never acts behind the lock screen.")
             Shield(true, "Hidden from screenshots", "This app does not appear in screenshots, recordings or the recent-apps view.")
         }
+        SavedRoutesSection(vm)
         SectionCard("What leaves this phone") {
             Note("Sent to your model provider, only while a task runs: your request, the masked text of allowed apps, and the steps so far. Never sent: other apps, password fields, your contacts list, your keys, your voiceprint.")
         }
+}
+
+/** What Kindly has kept from tasks that worked: the shape of the request, never what was on screen. */
+@Composable
+private fun SavedRoutesSection(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+    val routes by vm.savedRoutes.collectAsState()
+    SectionCard("Saved routes") {
+        SwitchRow(
+            "Reuse steps that worked",
+            "After a task works, Kindly keeps the steps, with your own words left blank. Once the same steps have worked twice, it does them again without asking the model. Every step is still checked, and anything that sends or pays still asks you. Kept on this phone only; no screen text is kept.",
+            vm.savedRoutesOn,
+            vm::updateSavedRoutes,
+        )
+        if (routes.isEmpty()) Text("Nothing saved yet.", color = colors.onSurfaceVariant)
+        routes.forEach { route ->
+            val app = vm.policies.firstOrNull { it.pkg == route.app }?.label ?: route.app
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(route.readable, style = MaterialTheme.typography.bodyLarge)
+                    Text(app, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(
+                        if (route.trusted) "Ready: replays from now on" else "Learning: seen once",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { vm.deleteRoute(route.key) }) { Text("Delete", color = colors.error) }
+            }
+        }
+        if (routes.isNotEmpty()) TextButton(onClick = vm::clearRoutes) { Text("Delete all", color = colors.error) }
+    }
 }
 
 /** One line of the protection overview: a green tick when the protection is in force, a warning when it is not. */

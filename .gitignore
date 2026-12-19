@@ -15,3 +15,8 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+
+# Working notes and plans that are not part of the project
+docs/roadmap-*.md
+docs/v2-*.md
+.claude/
