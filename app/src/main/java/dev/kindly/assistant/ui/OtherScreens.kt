@@ -108,6 +108,8 @@ import dev.kindly.assistant.core.EntryKind
 import dev.kindly.assistant.core.ProfileEntry
 import dev.kindly.assistant.core.ReplyLanguage
 import dev.kindly.assistant.core.Routines
+import dev.kindly.assistant.core.Lane
+import dev.kindly.assistant.core.Shopping
 import dev.kindly.assistant.core.Triggers
 import dev.kindly.assistant.core.Tone
 import dev.kindly.assistant.core.Patience
@@ -254,6 +256,7 @@ private fun starterPolicy(app: InstalledApp): AppPolicy {
         canType = false,
         blockSensitive = sensitive,
         confirmEveryStep = sensitive,
+        shopping = Shopping.isKnown(app.pkg),
     )
 }
 
@@ -635,6 +638,11 @@ private fun ScreenOptions(policy: AppPolicy, onChange: (AppPolicy) -> Unit) {
             policy.confirmEveryStep,
         ) { onChange(policy.copy(confirmEveryStep = it)) }
     }
+    SwitchRow(
+        "This is a shopping app",
+        "Kindly keeps listening for 20 seconds after each answer here, until you say \"done\". It never pays for you.",
+        policy.shopping,
+    ) { onChange(policy.copy(shopping = it)) }
     if (AppRules.risk(policy.pkg) == AppRisk.NORMAL) {
         SwitchRow(
             "See the screen as a picture",
@@ -807,6 +815,7 @@ private fun RunCard(run: RunRecord) {
                 buildString {
                     append(DateUtils.getRelativeTimeSpanString(run.startedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS))
                     if (run.dryRun) append(" · dry run")
+                    Lane.of(run.steps.map { it.what })?.let { append(" · $it") }
                     if (run.steps.isNotEmpty()) append(" · ${run.steps.size} ${if (run.steps.size == 1) "step" else "steps"}")
                     if (run.totalMillis >= 1000) {
                         append(" · took ${run.totalMillis / 1000}s")
@@ -949,7 +958,7 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
     // Most settings take effect the moment they are changed. This shows that it happened.
     val stored = listOf(
         vm.provider, vm.dryRun, vm.protectSettings, vm.dailyLimit, vm.speakReplies, vm.voiceConfirm, vm.conversation,
-        vm.floatingButton, vm.allowCalls, vm.tools, vm.wakeWord, vm.wakeWhileLocked, vm.interruptByVoice, vm.voiceLock, vm.voiceStrictness, vm.patience, vm.sttEngine,
+        vm.floatingButton, vm.allowCalls, vm.tools, vm.wakeWord, vm.wakeWhileLocked, vm.useFastModel, vm.instantCommands, vm.weatherDirect, vm.interruptByVoice, vm.voiceLock, vm.voiceStrictness, vm.patience, vm.sttEngine,
         vm.profile, vm.routines, vm.triggers, vm.policies, vm.modelNote == "Saved.", vm.sttUnsaved,
     ).hashCode()
     var justSaved by remember { mutableStateOf(false) }
@@ -1270,6 +1279,21 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
+                value = vm.fastModel,
+                onValueChange = vm::updateFastModel,
+                label = { Text("Fast model (optional)") },
+                placeholder = { Text("A quicker model from the same account") },
+                supportingText = { Text("For plain questions only. Work in your apps always uses the model above. Leave empty for one model.") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SwitchRow(
+                "Use the fast model for plain questions",
+                "",
+                vm.useFastModel,
+                vm::updateUseFastModel,
+            )
+            OutlinedTextField(
                 value = vm.apiKey,
                 onValueChange = vm::updateApiKey,
                 label = { Text(if (vm.provider == Provider.CUSTOM) "Key (optional)" else "API key") },
@@ -1283,6 +1307,7 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            SetupCodeRow(vm)
             SaveBar(dirty = vm.modelUnsaved, saved = "Your model and key are saved.", onSave = { vm.saveModel() }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = vm::testModel, enabled = !vm.modelTesting) { Text("Test connection") }
@@ -1295,6 +1320,78 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 }
             }
         }
+}
+
+/** Two buttons on the Model page: hand this phone's setup to someone, or take one that was sent. */
+@Composable
+private fun SetupCodeRow(vm: MainViewModel) {
+    val context = LocalContext.current
+    var sharing by remember { mutableStateOf(false) }
+    var using by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = { using = true }) { Text("I have a setup code") }
+        if (vm.modelReady && !vm.modelUnsaved) OutlinedButton(onClick = { sharing = true }) { Text("Share my setup") }
+    }
+    if (sharing) {
+        var password by remember { mutableStateOf("") }
+        var code by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { sharing = false },
+            confirmButton = {
+                val made = code
+                if (made == null) TextButton(onClick = { vm.makeSetupCode(password) { code = it } }) { Text("Make the code") }
+                else TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, made)
+                    context.startActivity(Intent.createChooser(send, "Send the setup code"))
+                }) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { sharing = false }) { Text("Close") } },
+            title = { Text("Share my setup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (code == null) {
+                        Text("The code holds your model, your key, your tools and your allowed apps. Anyone who has it can use your key, so send it only to people you trust.")
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Password (recommended)") },
+                            supportingText = { Text("Tell them the password another way, not in the same message.") },
+                        )
+                    } else {
+                        Text(if (password.isBlank()) "No password was set, so the message alone is enough to use your key." else "Made. They will need the password you chose.")
+                        Text(code.orEmpty().take(60) + "…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+        )
+    }
+    if (using) {
+        var code by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        var done by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { using = false },
+            confirmButton = {
+                if (done) TextButton(onClick = { using = false }) { Text("Close") }
+                else TextButton(onClick = { vm.useSetupCode(code, password) { said, ok -> note = said; done = ok } }, enabled = code.isNotBlank()) { Text("Use it") }
+            },
+            dismissButton = { if (!done) TextButton(onClick = { using = false }) { Text("Cancel") } },
+            title = { Text("I have a setup code") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!done) {
+                        Text("Paste the code you were sent. It sets the model and key Kindly uses, so only use one from someone you trust.")
+                        OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Setup code") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it }, label = { Text("Password, if it has one") }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (note.isNotBlank()) Text(note, color = if (done) Chosen else MaterialTheme.colorScheme.tertiary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1549,6 +1646,20 @@ private fun ToolSettings(vm: MainViewModel) {
     if (Catalog.TOOLS.isEmpty()) {
         SectionCard("Tools") { Text("None yet.", color = colors.onSurfaceVariant) }
         return
+    }
+    SectionCard("Instant answers") {
+        SwitchRow(
+            "Answer simple things at once",
+            "Time, date, sums, battery, torch, volume, play and pause, timers and alarms. Done on the phone, with no model.",
+            vm.instantCommands,
+            vm::updateInstantCommands,
+        )
+        SwitchRow(
+            "Weather, straight from a weather service",
+            "Asks Open-Meteo directly. Only the place name you say is sent.",
+            vm.weatherDirect,
+            vm::updateWeatherDirect,
+        )
     }
     Catalog.TOOLS.forEach { tool ->
         val reach = vm.tools[tool.id] ?: Reach.OFF

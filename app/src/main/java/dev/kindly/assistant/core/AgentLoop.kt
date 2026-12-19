@@ -213,6 +213,9 @@ class AgentLoop(
 
     /** Set when the planner asked the user something, so the next thing they say is read as the answer. */
     private var pendingQuestion: String? = null
+
+    /** Kindly asked the owner something and the next thing said may be the answer. */
+    val awaitingAnswer: Boolean get() = pendingQuestion != null
     private var callRefusals = 0
     /** True for a run that began on a locked phone; see [Locked]. */
     private var lockedRun = false
@@ -231,6 +234,9 @@ class AgentLoop(
 
     /** The last few requests and how they ended, for follow-ups. Kept in memory only. */
     private val recent = ArrayDeque<String>()
+
+    /** This request was made during a shopping session (see [Shopping]). */
+    private var shoppingTurn = false
     private var current: String? = null
 
     val isRunning: Boolean get() = job?.isActive == true
@@ -241,11 +247,12 @@ class AgentLoop(
      * this task, if one did. Such a task, like a routine, is never learned from or replayed as a saved
      * route, and everything in it that is not reading or speaking asks for a tap.
      */
-    fun submit(text: String, continuing: Boolean = false, routine: Boolean = false, arrived: Heard? = null) {
+    fun submit(text: String, continuing: Boolean = false, routine: Boolean = false, arrived: Heard? = null, shopping: Boolean = false) {
         if (isRunning || text.isBlank()) return
         job = scope.launch {
             try {
                 current = text.trim()
+                shoppingTurn = shopping
                 fromRoutine = routine || arrived != null
                 arrival = arrived
                 run(text.trim(), continuing)
@@ -354,7 +361,9 @@ class AgentLoop(
         val missedNudge = if (pendingQuestion == null && !lockedRun && Missed.asks(text, cfg.policies) && (cfg.connections[Catalog.NOTIFICATIONS.id] ?: Reach.OFF) != Reach.OFF) {
             "\n(The owner is asking what came in while they were away. Use the notifications connection's list and answer from it. Do not open any app.)"
         } else ""
-        val task = Redactor.text(pendingQuestion?.let { "$it\nThe user answered: $text\n(If that is a different request and not an answer, do only that.)" } ?: (earlier + text + nudge + missedNudge), cfg.strictPrivacy)
+        // A turn in a shopping session: "it" is the product on screen. Never on a locked phone.
+        val shopNudge = if (shoppingTurn && !lockedRun) Shopping.NUDGE else ""
+        val task = Redactor.text(pendingQuestion?.let { "$it\nThe user answered: $text\n(If that is a different request and not an answer, do only that.)" } ?: (earlier + text + nudge + missedNudge + shopNudge), cfg.strictPrivacy)
         val arrived = arrival?.let { Redactor.text(Triggers.arrived(it), cfg.strictPrivacy) }.orEmpty()
         // What kind of errand this is, from the owner's own words (and the request an answer belongs to), never from screen text.
         val kinds = Errands.classify(

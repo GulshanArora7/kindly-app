@@ -299,7 +299,7 @@ class VoiceIO(
                 cue(start = false)
                 onFailure(message)
             }
-            val clip = withContext(Dispatchers.IO) { runCatching { SpeechCapture.record(answer = answer != null, near = near, patience = patience(), keepGoing = { isActive }) }.getOrNull() }
+            val clip = withContext(Dispatchers.IO) { runCatching { SpeechCapture.record(answer = answer != null, near = near, patience = patience(), followUpWaitMillis = followUpWaitMillis, keepGoing = { isActive }) }.getOrNull() }
             if (clip == null) return@launch fail("I didn't catch that.")
             ranLong = answer == null && clip.ranLong
             val voiceLock = lock()
@@ -415,7 +415,7 @@ class VoiceIO(
         whisperJob = scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 try {
-                    val clip = SpeechCapture.record(answer = answer != null, near = near, patience = patience(), keepGoing = { isActive })
+                    val clip = SpeechCapture.record(answer = answer != null, near = near, patience = patience(), followUpWaitMillis = followUpWaitMillis, keepGoing = { isActive })
                     ranLong = answer == null && clip?.ranLong == true
                     val voiceLock = lock()
                     if (clip != null && voiceLock != null && answer == null) withContext(Dispatchers.Main) { onPartial(ListeningStatus.CHECKING) }
@@ -470,6 +470,9 @@ class VoiceIO(
             }
         }
     }
+
+    /** How long a follow-up waits for the first word. Longer during a shopping session; set just before listening. */
+    @Volatile var followUpWaitMillis: Int = 5000
 
     /** Listens for one phrase and returns it, or null if nothing usable was heard. Cancelling stops the microphone. */
     suspend fun listenOnce(near: Boolean = false): String? = suspendCancellableCoroutine { cont ->

@@ -21,9 +21,10 @@ interface LlmClient {
 }
 
 object LlmFactory {
-    fun create(settings: Settings): LlmClient {
+    /** [modelOverride] is the owner's fast model, for a request that may start on it; the key and address stay the same. */
+    fun create(settings: Settings, modelOverride: String? = null): LlmClient {
         val provider = settings.provider
-        val model = settings.model(provider)
+        val model = modelOverride ?: settings.model(provider)
         val key = settings.apiKey(provider)
         if (model.isBlank()) throw LlmException("Enter a model name in Kindly's settings first.")
         if (key.isBlank() && provider != Provider.CUSTOM) {

@@ -118,9 +118,9 @@ class SpeechGate(
          * For "anything else?" after a task: a full request is welcome, but only from a voice close to
          * the phone, and the wait is short. A television in the room should not start a new task.
          */
-        fun forFollowUp(patience: Patience = Patience.QUICK) =
+        fun forFollowUp(patience: Patience = Patience.QUICK, giveUpMillis: Int = 5000) =
             SpeechGate(
-                giveUpMillis = 5000, aboveFloor = 5.0, minLevel = 200.0, patience = patience,
+                giveUpMillis = giveUpMillis, aboveFloor = 5.0, minLevel = 200.0, patience = patience,
                 longestMillis = Pauses.longestMillis(oneBreath = false, patience = patience), longestFromSpeech = patience != Patience.QUICK,
             )
 

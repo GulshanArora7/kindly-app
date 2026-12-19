@@ -3,6 +3,7 @@ package dev.kindly.assistant.ui
 import dev.kindly.assistant.device.MicUse
 import kotlinx.coroutines.delay
 import android.os.Build
+import dev.kindly.assistant.core.SetupCode
 import dev.kindly.assistant.core.Catalog
 import android.Manifest
 import android.app.Application
@@ -649,9 +650,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.provider = value
         provider = value
         model = settings.model(value)
+        fastModel = settings.fastModel(value)
         apiKey = settings.apiKey(value)
         modelUnsaved = false
         modelNote = null
+    }
+
+    // ---- Setup code ----
+
+    /** Makes a code holding this phone's model, key and choices. It carries the key, so it needs the screen lock. */
+    fun makeSetupCode(password: String, then: (String) -> Unit) = guarded("Share your setup, including your key") {
+        then(SetupCode.write(settings.exportSetup(), password.trim()))
+    }
+
+    /** Applies a pasted code. [then] gets a sentence to show: what happened, or what is wrong with the code. */
+    fun useSetupCode(code: String, password: String, then: (String, Boolean) -> Unit) {
+        when (val read = SetupCode.read(code, password.trim())) {
+            SetupCode.Read.NotACode -> then("That is not a Kindly setup code. Copy the whole of it and try again.", false)
+            SetupCode.Read.NeedsPassword -> then("This code has a password. Enter it below.", false)
+            SetupCode.Read.WrongPassword -> then("That password does not open this code.", false)
+            is SetupCode.Read.Ok -> guarded("Use a setup code: it changes where screen text is sent and which key is used") {
+                val pm = getApplication<Application>().packageManager
+                val added = settings.importSetup(read.setup) { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
+                reloadAfterSetup()
+                then("Done. Your model and key are set" + (if (added > 0) ", and $added ${if (added == 1) "app was" else "apps were"} added" else "") + ".", true)
+            }
+        }
+    }
+
+    private fun reloadAfterSetup() {
+        provider = settings.provider
+        model = settings.model(provider)
+        fastModel = settings.fastModel(provider)
+        useFastModel = settings.useFastModel
+        apiKey = settings.apiKey(provider)
+        customBaseUrl = settings.customBaseUrl
+        modelUnsaved = false
+        modelNote = null
+        dailyLimit = settings.dailyLimit
+        instantCommands = settings.instantCommands
+        weatherDirect = settings.weatherDirect
+        sttEngine = settings.sttEngine
+        sttBaseUrl = settings.sttBaseUrl
+        sttModel = settings.sttModel
+        sttKey = settings.sttKey
+        sttLanguage = settings.sttLanguage
+        sttUnsaved = false
+        searchUsesBrave = settings.searchUsesBrave
+        searchKey = settings.searchKey
+        tools = settings.toolReaches()
+        policies = settings.policies()
+    }
+
+    /** The quicker model plain questions start on. Empty means one model for everything. */
+    var fastModel by mutableStateOf(settings.fastModel(settings.provider))
+        private set
+
+    fun updateFastModel(value: String) {
+        fastModel = value
+        modelUnsaved = true
+    }
+
+    var useFastModel by mutableStateOf(settings.useFastModel)
+        private set
+
+    fun updateUseFastModel(value: Boolean) {
+        useFastModel = value
+        settings.useFastModel = value
+    }
+
+    var instantCommands by mutableStateOf(settings.instantCommands)
+        private set
+
+    fun updateInstantCommands(value: Boolean) {
+        instantCommands = value
+        settings.instantCommands = value
+    }
+
+    var weatherDirect by mutableStateOf(settings.weatherDirect)
+        private set
+
+    fun updateWeatherDirect(value: Boolean) {
+        weatherDirect = value
+        settings.weatherDirect = value
     }
 
     fun updateModel(value: String) {
@@ -672,6 +753,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveModel(then: () -> Unit = {}) {
         val store = {
             settings.setModel(provider, model)
+            settings.setFastModel(provider, fastModel)
+            fastModel = settings.fastModel(provider)
             settings.setApiKey(provider, apiKey)
             settings.customBaseUrl = customBaseUrl
             model = settings.model(provider)

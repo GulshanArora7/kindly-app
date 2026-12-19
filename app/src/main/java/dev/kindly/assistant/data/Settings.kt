@@ -13,6 +13,8 @@ import dev.kindly.assistant.core.Profile
 import dev.kindly.assistant.core.ProfileEntry
 import dev.kindly.assistant.core.ReplyLanguage
 import dev.kindly.assistant.core.Routine
+import dev.kindly.assistant.core.Shopping
+import dev.kindly.assistant.core.SetupCode
 import dev.kindly.assistant.core.Patience
 import dev.kindly.assistant.core.Trigger
 import dev.kindly.assistant.core.Triggers
@@ -55,6 +57,29 @@ class Settings(context: Context) {
 
     fun setModel(p: Provider, model: String) =
         prefs.edit().putString("model_${p.name}", model.trim()).apply()
+
+    /** A quicker model for plain questions. Only Claude has one filled in; empty means one model for everything. */
+    fun fastModel(p: Provider): String = prefs.getString("fast_model_${p.name}", null) ?: if (p == Provider.ANTHROPIC) "claude-haiku-5-5" else ""
+
+    fun setFastModel(p: Provider, model: String) =
+        prefs.edit().putString("fast_model_${p.name}", model.trim()).apply()
+
+    var useFastModel: Boolean
+        get() = prefs.getBoolean("use_fast_model", true)
+        set(value) = prefs.edit().putBoolean("use_fast_model", value).apply()
+
+    /** The fast model to start plain questions on, or null when there is none to use. */
+    fun fastModelInUse(): String? = fastModel(provider).takeIf { useFastModel && it.isNotBlank() && it != model(provider) }
+
+    /** Time, sums, timers, torch and the like are answered on the phone, with no model. */
+    var instantCommands: Boolean
+        get() = prefs.getBoolean("instant_commands", true)
+        set(value) = prefs.edit().putBoolean("instant_commands", value).apply()
+
+    /** Weather for a named place is asked of the weather service directly. Off until the owner turns it on, because the place name goes out. */
+    var weatherDirect: Boolean
+        get() = prefs.getBoolean("weather_direct", false)
+        set(value) = prefs.edit().putBoolean("weather_direct", value).apply()
 
     var customBaseUrl: String
         get() = prefs.getString("custom_base_url", "") ?: ""
@@ -369,6 +394,8 @@ class Settings(context: Context) {
                     confirmEveryStep = o.optBoolean("every", false),
                     canSee = o.optBoolean("see", false),
                     connection = o.optString("connection", ""),
+                    // Apps added before this choice existed take the usual answer for that app.
+                    shopping = if (o.has("shopping")) o.optBoolean("shopping", false) else Shopping.isKnown(o.getString("pkg")),
                 )
             }
         }.getOrDefault(emptyList())
@@ -398,6 +425,51 @@ class Settings(context: Context) {
 
     fun searchChoice() = SearchChoice(searchUsesBrave, searchKey)
 
+    // ---- Setup code: this phone's model, key and choices, to hand to someone the owner trusts ----
+
+    fun exportSetup(): SetupCode.Setup {
+        val p = provider
+        val values = linkedMapOf(
+            "provider" to p.name, "model" to model(p), "fast_model" to fastModel(p), "use_fast" to useFastModel.toString(),
+            "key" to apiKey(p), "base_url" to customBaseUrl, "daily_limit" to dailyLimit.toString(),
+            "instant" to instantCommands.toString(), "weather" to weatherDirect.toString(),
+            "stt_engine" to sttEngine.name, "stt_url" to sttBaseUrl, "stt_model" to sttModel, "stt_key" to sttKey, "stt_language" to sttLanguage,
+            "search_brave" to searchUsesBrave.toString(), "search_key" to searchKey,
+        )
+        Catalog.TOOLS.forEach { values["tool_${it.id}"] = toolReach(it.id).name }
+        return SetupCode.Setup(values, policies())
+    }
+
+    /** Applies a setup that was read from a code. Anything it does not recognise is left as it is. Returns how many apps were added. */
+    fun importSetup(setup: SetupCode.Setup, installed: (String) -> Boolean): Int {
+        val v = setup.values
+        val p = Provider.entries.firstOrNull { it.name == v["provider"] }
+        if (p != null) {
+            provider = p
+            v["model"]?.let { setModel(p, it) }
+            v["fast_model"]?.let { setFastModel(p, it) }
+            v["key"]?.let { setApiKey(p, it) }
+        }
+        v["use_fast"]?.toBooleanStrictOrNull()?.let { useFastModel = it }
+        v["base_url"]?.let { customBaseUrl = it }
+        // A code can lower the daily limit or keep it, never push it past the most the app offers.
+        v["daily_limit"]?.toIntOrNull()?.takeIf { it in 1..1000 }?.let { dailyLimit = it }
+        v["instant"]?.toBooleanStrictOrNull()?.let { instantCommands = it }
+        v["weather"]?.toBooleanStrictOrNull()?.let { weatherDirect = it }
+        SttEngine.entries.firstOrNull { it.name == v["stt_engine"] }?.let { sttEngine = it }
+        v["stt_url"]?.let { sttBaseUrl = it }
+        v["stt_model"]?.let { sttModel = it }
+        v["stt_key"]?.let { sttKey = it }
+        v["stt_language"]?.let { sttLanguage = it }
+        v["search_brave"]?.toBooleanStrictOrNull()?.let { searchUsesBrave = it }
+        v["search_key"]?.let { searchKey = it }
+        Catalog.TOOLS.forEach { tool -> Reach.entries.firstOrNull { it.name == v["tool_${tool.id}"] }?.let { setToolReach(tool.id, it) } }
+        val existing = policies()
+        val added = SetupCode.appsToAdd(setup.apps, existing, installed)
+        if (added.isNotEmpty()) savePolicies(existing + added)
+        return added.size
+    }
+
     fun savePolicies(list: List<AppPolicy>) {
         val arr = JSONArray()
         list.forEach { p ->
@@ -412,6 +484,7 @@ class Settings(context: Context) {
                     .put("every", p.confirmEveryStep)
                     .put("see", p.canSee)
                     .put("connection", p.connection)
+                    .put("shopping", p.shopping)
             )
         }
         prefs.edit().putString("policies", arr.toString()).apply()

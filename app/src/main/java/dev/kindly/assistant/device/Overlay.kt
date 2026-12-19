@@ -236,6 +236,9 @@ class Overlay(
         applyVisibility()
     }
 
+    /** True while Kindly is listening on in a shopping session, so the bubble says why the microphone is still open. */
+    var shopping = false
+
     fun render(newMode: BubbleMode, text: String?) {
         if (bar == null) return
         mode = newMode
@@ -247,7 +250,7 @@ class Overlay(
             val busy = newMode == BubbleMode.WORKING
             val listening = newMode == BubbleMode.LISTENING
             fabLabel.visibility = if (busy || listening) View.VISIBLE else View.GONE
-            fabLabel.text = if (busy) "Working · tap to stop" else "Listening…"
+            fabLabel.text = if (busy) "Working · tap to stop" else if (shopping) "Shopping · listening…" else "Listening…"
             fabLabel.background = GradientDrawable().apply {
                 setColor(if (busy) RED else EMBER)
                 cornerRadius = dp(18).toFloat()
@@ -276,7 +279,7 @@ class Overlay(
             setStroke(dp(1), line())
         }
         heading.text = when (newMode) {
-            BubbleMode.LISTENING -> "LISTENING · TAP HERE TO CANCEL"
+            BubbleMode.LISTENING -> if (shopping) "SHOPPING · STILL LISTENING · TAP HERE TO STOP" else "LISTENING · TAP HERE TO CANCEL"
             BubbleMode.WORKING -> if (canSayStop()) "WORKING · TAP HERE OR SAY STOP" else "WORKING · TAP HERE TO STOP"
             else -> "KINDLY"
         }

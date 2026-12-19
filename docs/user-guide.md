@@ -73,6 +73,18 @@ enter its address, such as `http://192.168.1.20:11434/v1`. Plain `http` is accep
 address on your home network. The screen warns you that this connection is not encrypted: use
 it only on a network you trust. It does not work away from home.
 
+### Setting up someone else's phone with a setup code
+
+If you are helping family or friends try Kindly, you can hand them your setup. On the
+Model page tap **Share my setup**, choose a password, and send the code. On their phone they
+tap **I have a setup code** on the same page, paste it and enter the password. Their model, key,
+tools and allowed apps are then set like yours (only apps installed on their phone, and never
+banking or system apps).
+
+The code holds your real key. Send it only to people you trust, tell them the password another
+way, and use a key with a small spending limit. They still turn on the assistant and allow the
+microphone themselves.
+
 ## 4. Add your apps
 
 Kindly can only see and touch apps you add. Everything else on your phone is invisible to it.
@@ -276,6 +288,24 @@ searches, reads a page and answers with the names of the sites, without opening 
 Search works with no key. For steadier results you can add your own Brave Search key in the
 card.
 
+### Instant answers and the fast model
+
+Some things need no model at all. With **Answer simple things at once** on (Settings, Tools),
+Kindly answers these on the phone the moment you finish speaking: the time and date, sums and
+percentages, the battery level, torch on and off, volume up and down, play, pause and next song,
+and timers and alarms if your clock app is one of your allowed apps. Only when what you said is
+exactly one of these; anything else goes to your model as before. Typed requests always go to
+the model.
+
+**Weather, straight from a weather service** (off until you turn it on) answers "what's the
+weather in Delhi" from Open-Meteo in about a second. Only the place name you say is sent.
+
+On the Model page you can name a **Fast model**. Plain questions about the world ("who won the
+match", "why is the sky blue") start on it and come back sooner. It can only answer, ask you
+something or search the web. The moment a request needs anything done in an app, your main
+model takes over, and anything in a shopping app, anything that names one of your apps, and
+anything about your own things never starts on the fast model at all.
+
 ## 12. Things that start by themselves
 
 Under **Settings → Routines and triggers**:
@@ -306,6 +336,18 @@ my usual from Domino's", "Flights to Mumbai on Friday".
 - It never types a card number, an expiry date, a CVV, a PIN or a one-time code.
 
 A long errand is many steps. A stronger model does it better than a small fast one.
+
+**Shopping without calling Kindly each time.** On an app's page in the Apps tab there is a
+switch, **This is a shopping app**. It starts on for well-known shopping and food apps, and you
+can turn it on for any other. While such an app is in front and "Keep the conversation going"
+is on, Kindly listens for 20 seconds after each answer, for as long as you keep talking:
+
+- "Scroll down", "scroll up" and "go back" happen at once.
+- "Add it to cart" presses the Add to cart button of the product on screen.
+- "Open the second one", "compare with the last one" and anything else is worked out as usual.
+- Say "done", stay quiet for 20 seconds, leave the app or lock the phone, and it stops listening.
+
+In every other app the wait stays at 5 seconds, twice in a row.
 
 ## 14. When something goes wrong
 

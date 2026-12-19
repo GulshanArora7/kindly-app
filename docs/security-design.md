@@ -297,6 +297,9 @@ by unit tests (`./gradlew testDebugUnitTest`). The main files:
 | `SafetyGate.kt` | The verdict for every step |
 | `CommitControl.kt` | Which controls commit money or a booking, so they are handed back |
 | `Errands.kt` | What kind of errand a request is, and the short advice the model gets for it |
+| `Shopping.kt` | Which apps get a shopping session, and the few requests done at once (each still passes the gate) |
+| `Instant.kt` | Requests answered on the phone with no model; none reads a screen or touches an app's content |
+| `FastLane.kt` | Which plain questions may start on the fast model, and the hand-over that stops it doing anything but answer, ask or search |
 | `AgentLoop.kt` | The loop, its limits, and the checks around calls and names |
 | `Redactor.kt` | Masking of numbers, codes, passwords and keys |
 | `Connections.kt` | What each shortcut can do, and how far each may go |

@@ -27,6 +27,8 @@ data class AppPolicy(
      * connection it uses instead (see [Catalog]), falling back to the screen for what that cannot do.
      */
     val connection: String = "",
+    /** true: the owner marked this as a shopping app, so Kindly waits longer for the next request while it is in front (see [Shopping]). */
+    val shopping: Boolean = false,
 ) {
     /** Whether this policy permits anything that [old] did not. Loosening is what needs your screen lock. */
     fun loosens(old: AppPolicy): Boolean =
