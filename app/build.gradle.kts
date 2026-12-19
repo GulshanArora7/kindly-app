@@ -10,7 +10,7 @@ plugins {
 
 // The built files carry the app's name and version (kindly-0.2.0-release.apk), not Gradle's
 // default "app-release.apk".
-val appVersion = "0.2.0"
+val appVersion = "0.3.0"
 
 base {
     archivesName.set("kindly-$appVersion")
@@ -24,7 +24,7 @@ android {
         applicationId = "dev.kindly.assistant"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
+        versionCode = 3
         versionName = appVersion
         // The speaker model's engine ships native code per processor type; phones are arm64.
         ndk { abiFilters += "arm64-v8a" }

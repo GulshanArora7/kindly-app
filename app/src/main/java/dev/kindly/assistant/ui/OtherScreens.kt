@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
@@ -264,6 +265,7 @@ private fun starterPolicy(app: InstalledApp): AppPolicy {
 fun AppsScreen(vm: MainViewModel, initiallyOpen: String? = null, onAskFor: (String) -> Unit = {}) {
     var picking by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<AppPolicy?>(null) }
+    val wide = LocalWide.current
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -289,6 +291,22 @@ fun AppsScreen(vm: MainViewModel, initiallyOpen: String? = null, onAskFor: (Stri
                     }
                 }
             }
+            if (wide) {
+                // Two cards to a row; an opened card grows downwards and its neighbour keeps its place at the top.
+                items(vm.policies.chunked(2), key = { pair -> pair.joinToString("|") { it.pkg } }) { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                        pair.forEach { policy ->
+                            Box(Modifier.weight(1f)) {
+                                PolicyCard(
+                                    policy, startOpen = policy.pkg == initiallyOpen, offers = remember(policy.pkg) { vm.connectionFor(policy.pkg) },
+                                    onAskFor = onAskFor, onChange = vm::updatePolicy, onRemove = { vm.removeApp(policy.pkg) },
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else
             items(vm.policies, key = { it.pkg }) { policy ->
                 PolicyCard(
                     policy, startOpen = policy.pkg == initiallyOpen, offers = remember(policy.pkg) { vm.connectionFor(policy.pkg) },
@@ -516,7 +534,7 @@ private fun PolicyEditor(policy: AppPolicy, offers: Connection?, onAskFor: (Stri
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (AppRules.risk(policy.pkg) == AppRisk.HIGH) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.tertiary.copy(alpha = 0.14f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(20.dp))
+                Icon(KindlyIcons.Warning, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(20.dp))
                 Text(
                     "Sensitive app: starts on the strictest settings.",
                     modifier = Modifier.padding(start = 10.dp),
@@ -696,7 +714,7 @@ private fun AppPicker(apps: List<InstalledApp>, onPick: (InstalledApp) -> Unit, 
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Search") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(KindlyIcons.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -723,6 +741,7 @@ private fun AppPicker(apps: List<InstalledApp>, onPick: (InstalledApp) -> Unit, 
 fun ActivityScreen(vm: MainViewModel) {
     val runs by vm.runs.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
+    val wide = LocalWide.current
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -760,6 +779,14 @@ fun ActivityScreen(vm: MainViewModel) {
                 }
             }
         }
+        if (wide) {
+            items(runs.asReversed().chunked(2), key = { pair -> pair.joinToString("|") { it.id.toString() } }) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    pair.forEach { run -> Box(Modifier.weight(1f)) { RunCard(run) } }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else
         items(runs.asReversed(), key = { it.id }) { run -> RunCard(run) }
     }
 
@@ -943,17 +970,19 @@ private enum class SettingsPage(val title: String, val blurb: String) {
     TOOLS("Tools", "What Kindly can do without opening an app"),
     ROUTINES("Routines and triggers", "Things it does at set times, or when a message arrives"),
     PRIVACY("Privacy", "What is sent, and what never is"),
+    SETUP("Copy setup to another phone", "Share all your settings, or use a code you were sent"),
 }
 
 /**
- * Settings is a hub of six categories, each opening into its own page, so a new feature gets a
+ * Settings is a hub of categories, each opening into its own page, so a new feature gets a
  * home without making one endless scroll.
  */
 @Composable
 fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPage: String? = null) {
     var open by rememberSaveable { mutableStateOf(initialPage) }
     val page = SettingsPage.entries.firstOrNull { it.name == open }
-    BackHandler(enabled = page != null) { open = null }
+    // On a phone, back returns from a page to the list. On a wide screen the list is always showing, so back simply leaves.
+    BackHandler(enabled = page != null && !LocalWide.current) { open = null }
 
     // Most settings take effect the moment they are changed. This shows that it happened.
     val stored = listOf(
@@ -972,22 +1001,23 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (page == null) {
-            val protections = 3 + (if (vm.dryRun) 1 else 0) + (if (vm.protectSettings && vm.deviceSecure) 1 else 0)
-            Hero(
-                "Settings",
-                "$protections of 5 protections on",
-                if (protections == 5) "Everything is locked down." else "Open Privacy or Safety to see what to tighten.",
-            )
-            SavedLine(justSaved)
-            LookPicker(vm)
-            SettingsPage.entries.forEach { item -> HubRow(item, status(item, vm)) { open = item.name } }
-            BuildLine()
-        } else {
+    val wide = LocalWide.current
+    // On a wide screen the list of pages stays on the left and the page in use sits beside it.
+    val shownPage = page ?: if (wide) SettingsPage.PROFILE else null
+    val hub: @Composable () -> Unit = {
+        val protections = 3 + (if (vm.dryRun) 1 else 0) + (if (vm.protectSettings && vm.deviceSecure) 1 else 0)
+        Hero(
+            "Settings",
+            "$protections of 5 protections on",
+            if (protections == 5) "Everything is locked down." else "Open Privacy or Safety to see what to tighten.",
+        )
+        SavedLine(justSaved)
+        LookPicker(vm)
+        SettingsPage.entries.forEach { item -> HubRow(item, status(item, vm), chosen = wide && item == shownPage) { open = item.name } }
+        BuildLine()
+    }
+    val detail: @Composable (SettingsPage) -> Unit = { page ->
+        if (!wide) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                 GlassDot(size = 48.dp, modifier = Modifier.clip(CircleShape).clickable { open = null }) {
                     Icon(KindlyIcons.Back, contentDescription = "Back to settings", tint = Chalk, modifier = Modifier.size(22.dp))
@@ -997,32 +1027,53 @@ fun SettingsScreen(vm: MainViewModel, onAskForCalls: () -> Unit = {}, initialPag
                     Text(page.title, color = Chalk, fontSize = 26.sp, lineHeight = 32.sp)
                 }
             }
-            SavedLine(justSaved)
-            // On these pages every card carries a "Saved" or "Not saved" tag in its corner.
-            CompositionLocalProvider(LocalShowSaved provides true) {
-                when (page) {
-                    SettingsPage.MODEL -> ModelSettings(vm, onAskForCalls)
-                    SettingsPage.VOICE -> VoiceSettings(vm, onAskForCalls)
-                    SettingsPage.HANDS_FREE -> HandsFreeSettings(vm)
-                    SettingsPage.SAFETY -> SafetySettings(vm, onAskForCalls)
-                    SettingsPage.CALLS -> CallSettings(vm, onAskForCalls)
-                    SettingsPage.TOOLS -> ToolSettings(vm)
-                    SettingsPage.ROUTINES -> RoutineSettings(vm, onOpenTools = { open = SettingsPage.TOOLS.name })
-                    SettingsPage.PROFILE -> ProfileSettings(vm, onAskForCalls)
-                    SettingsPage.PRIVACY -> PrivacySettings(vm, onAskForCalls)
+        } else {
+            Text(page.title, color = Chalk, fontSize = 26.sp, lineHeight = 32.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        }
+        SavedLine(justSaved)
+        // On these pages every card carries a "Saved" or "Not saved" tag in its corner.
+        CompositionLocalProvider(LocalShowSaved provides true) {
+            when (page) {
+                SettingsPage.MODEL -> ModelSettings(vm, onAskForCalls)
+                SettingsPage.VOICE -> VoiceSettings(vm, onAskForCalls)
+                SettingsPage.HANDS_FREE -> HandsFreeSettings(vm)
+                SettingsPage.SAFETY -> SafetySettings(vm, onAskForCalls)
+                SettingsPage.CALLS -> CallSettings(vm, onAskForCalls)
+                SettingsPage.TOOLS -> ToolSettings(vm)
+                SettingsPage.ROUTINES -> RoutineSettings(vm, onOpenTools = { open = SettingsPage.TOOLS.name })
+                SettingsPage.PROFILE -> ProfileSettings(vm, onAskForCalls)
+                SettingsPage.PRIVACY -> PrivacySettings(vm, onAskForCalls)
+                SettingsPage.SETUP -> SetupSettings(vm)
+            }
+        }
+        // One button at the foot of every page: it saves what is typed, or confirms nothing is left to save.
+        val typed = when (page) {
+            SettingsPage.MODEL -> vm.modelUnsaved
+            SettingsPage.VOICE -> vm.sttUnsaved
+            else -> false
+        }
+        PageFooter(
+            unsaved = typed,
+            onSave = { if (page == SettingsPage.MODEL) vm.saveModel() else vm.saveStt() },
+            onDone = if (wide) null else ({ open = null }),
+        )
+    }
+    if (wide) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { hub() }
+            // Each page keeps its own place when another is opened.
+            androidx.compose.runtime.key(shownPage) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    shownPage?.let { detail(it) }
                 }
             }
-            // One button at the foot of every page: it saves what is typed, or confirms nothing is left to save.
-            val typed = when (page) {
-                SettingsPage.MODEL -> vm.modelUnsaved
-                SettingsPage.VOICE -> vm.sttUnsaved
-                else -> false
-            }
-            PageFooter(
-                unsaved = typed,
-                onSave = { if (page == SettingsPage.MODEL) vm.saveModel() else vm.saveStt() },
-                onDone = { open = null },
-            )
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (shownPage == null) hub() else detail(shownPage)
         }
     }
 }
@@ -1056,7 +1107,7 @@ private fun LookPicker(vm: MainViewModel) {
                         ) { Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White)) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (chosen) Icon(KindlyIcons.Check, contentDescription = "Chosen", tint = Chosen, modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                        // The lit border marks the chosen one; a tick beside the name left no room for the name itself.
                         Text(look.title, style = MaterialTheme.typography.labelLarge, fontWeight = if (chosen) FontWeight.Bold else FontWeight.SemiBold, color = Chalk, maxLines = 1)
                     }
                 }
@@ -1071,24 +1122,26 @@ private fun LookPicker(vm: MainViewModel) {
 
 /**
  * The foot of a settings page. With typing still unsaved it is the Save button; otherwise it says
- * everything is saved and takes the owner back.
+ * everything is saved and takes the owner back. Where the list is beside the page there is nowhere
+ * to go back to: [onDone] is null, and the line only says all is saved.
  */
 @Composable
-private fun PageFooter(unsaved: Boolean, onSave: () -> Unit, onDone: () -> Unit) {
+private fun PageFooter(unsaved: Boolean, onSave: () -> Unit, onDone: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (unsaved) {
             GlossButton("Save changes", onSave, Modifier.fillMaxWidth(), height = 54.dp)
             Text("Not saved yet", style = MaterialTheme.typography.bodySmall, color = Mist, modifier = Modifier.align(Alignment.CenterHorizontally))
         } else {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(radius = 50.dp, lifted = true).press(onClick = onDone).padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).glass(radius = 50.dp, lifted = onDone != null)
+                    .then(if (onDone != null) Modifier.press(onClick = onDone) else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(Brand), contentAlignment = Alignment.Center) {
                     Icon(KindlyIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
-                Text("Everything is saved · Done", style = MaterialTheme.typography.titleSmall, color = Chalk, modifier = Modifier.padding(start = 10.dp))
+                Text(if (onDone != null) "Everything is saved · Done" else "Everything is saved", style = MaterialTheme.typography.titleSmall, color = Chalk, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }
@@ -1186,33 +1239,37 @@ private fun status(page: SettingsPage, vm: MainViewModel): String = when (page) 
         else -> "$on on"
     }
     SettingsPage.PRIVACY -> page.blurb
+    SettingsPage.SETUP -> page.blurb
 }
 
 @Composable
-private fun HubRow(page: SettingsPage, status: String, onOpen: () -> Unit) {
+private fun HubRow(page: SettingsPage, status: String, chosen: Boolean = false, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 68.dp).glass(radius = 24.dp).press(onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).glass(radius = 24.dp, lifted = chosen)
+            .then(if (chosen) Modifier.border(1.5.dp, Chosen.copy(alpha = if (Shown.dark) 0.9f else 1f), RoundedCornerShape(24.dp * 0.86f)) else Modifier)
+            .press(onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The icon sits in a small lit tile in the orb's violet and pink.
         val tile = RoundedCornerShape(13.dp)
         Box(
             Modifier.size(42.dp).clip(tile)
-                .background(Brush.linearGradient(listOf(Color(Shown.brandFrom).copy(alpha = 0.55f), Color(Shown.brandTo).copy(alpha = 0.40f))))
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.05f))), tile),
+                .background(Brush.linearGradient(listOf(Color(Shown.brandFrom).copy(alpha = if (Shown.dark) 0.55f else 0.14f), Color(Shown.brandTo).copy(alpha = if (Shown.dark) 0.35f else 0.10f))))
+                .border(1.dp, Color(Shown.sheen).copy(alpha = if (Shown.dark) 0.14f else 0f), tile),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = if (Shown.dark) Color.White else Chalk
+            val tint = if (Shown.dark) Color.White else Ember
             when (page) {
-                SettingsPage.MODEL -> Icon(Icons.Filled.Build, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.VOICE -> Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.HANDS_FREE -> Icon(Icons.Filled.Notifications, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                SettingsPage.MODEL -> Icon(KindlyIcons.Spark, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.VOICE -> Icon(KindlyIcons.Mic, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.HANDS_FREE -> Icon(KindlyIcons.Waves, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
                 SettingsPage.SAFETY -> Icon(KindlyIcons.Shield(false), contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
-                SettingsPage.CALLS -> Icon(Icons.Filled.Call, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.TOOLS -> Icon(Icons.Filled.Star, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.PROFILE -> Icon(Icons.Filled.Person, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.ROUTINES -> Icon(Icons.Filled.DateRange, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                SettingsPage.PRIVACY -> Icon(Icons.Filled.Info, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                SettingsPage.CALLS -> Icon(KindlyIcons.Phone, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.TOOLS -> Icon(KindlyIcons.Tiles, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.PROFILE -> Icon(KindlyIcons.Person, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.ROUTINES -> Icon(KindlyIcons.Clock, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.PRIVACY -> Icon(KindlyIcons.EyeOff, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                SettingsPage.SETUP -> Icon(KindlyIcons.Copy, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -1307,7 +1364,6 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            SetupCodeRow(vm)
             SaveBar(dirty = vm.modelUnsaved, saved = "Your model and key are saved.", onSave = { vm.saveModel() }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = vm::testModel, enabled = !vm.modelTesting) { Text("Test connection") }
@@ -1322,24 +1378,49 @@ private fun ModelSettings(vm: MainViewModel, onAskForCalls: () -> Unit) {
         }
 }
 
-/** Two buttons on the Model page: hand this phone's setup to someone, or take one that was sent. */
+/** Its own page in Settings: the code carries the whole setup, not only the model. */
 @Composable
-private fun SetupCodeRow(vm: MainViewModel) {
+private fun SetupSettings(vm: MainViewModel) {
+    val colors = MaterialTheme.colorScheme
+    SectionCard("Share my setup") {
+        Text(
+            "Makes one code with Kindly's whole setup on this phone: the model, speech, hands-free, safety choices, tools, routines and the look. " +
+                "You choose whether your key goes with it. Never included: your apps, your profile, your voice check and your triggers.",
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+        )
+        if (!vm.modelReady || vm.modelUnsaved) {
+            Text("Save a model and a key on the Model page first.", style = MaterialTheme.typography.bodySmall, color = colors.tertiary)
+        }
+        SetupCodeRow(vm, share = true)
+    }
+    SectionCard("I have a setup code") {
+        Text(
+            "Paste a code you were sent to set this phone up the same way. You still add your own apps, turn on the assistant and allow the microphone.",
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+        )
+        SetupCodeRow(vm, share = false)
+    }
+}
+
+/** One of the two buttons, with its dialog: hand this phone's setup to someone, or take one that was sent. */
+@Composable
+private fun SetupCodeRow(vm: MainViewModel, share: Boolean) {
     val context = LocalContext.current
     var sharing by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onClick = { using = true }) { Text("I have a setup code") }
-        if (vm.modelReady && !vm.modelUnsaved) OutlinedButton(onClick = { sharing = true }) { Text("Share my setup") }
+        if (!share) OutlinedButton(onClick = { using = true }) { Text("Paste a code") }
+        if (share) OutlinedButton(onClick = { sharing = true }, enabled = vm.modelReady && !vm.modelUnsaved) { Text("Make a code") }
     }
     if (sharing) {
         var password by remember { mutableStateOf("") }
+        var includeKey by remember { mutableStateOf(true) }
         var code by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { sharing = false },
             confirmButton = {
                 val made = code
-                if (made == null) TextButton(onClick = { vm.makeSetupCode(password) { code = it } }) { Text("Make the code") }
+                if (made == null) TextButton(onClick = { vm.makeSetupCode(password, includeKey) { code = it } }) { Text("Make the code") }
                 else TextButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, made)
                     context.startActivity(Intent.createChooser(send, "Send the setup code"))
@@ -1350,14 +1431,25 @@ private fun SetupCodeRow(vm: MainViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (code == null) {
-                        Text("The code holds your model, your key, your tools and your allowed apps. Anyone who has it can use your key, so send it only to people you trust.")
+                        Text("The code holds Kindly's whole setup on this phone, except your apps and profile.")
+                        SwitchRow(
+                            "Include my model key",
+                            "On: they can start at once, and anyone with the code can use your key. Off: they add their own key.",
+                            includeKey,
+                        ) { includeKey = it }
                         OutlinedTextField(
                             value = password, onValueChange = { password = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Password (recommended)") },
+                            label = { Text(if (includeKey) "Password (recommended)" else "Password (optional)") },
                             supportingText = { Text("Tell them the password another way, not in the same message.") },
                         )
                     } else {
-                        Text(if (password.isBlank()) "No password was set, so the message alone is enough to use your key." else "Made. They will need the password you chose.")
+                        Text(
+                            when {
+                                !includeKey -> "Made, without your key."
+                                password.isBlank() -> "Made. No password was set, so the message alone is enough to use your key."
+                                else -> "Made. They will need the password you chose."
+                            },
+                        )
                         Text(code.orEmpty().take(60) + "…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -2047,7 +2139,7 @@ private fun Shield(ok: Boolean, title: String, detail: String) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.Top) {
         Icon(
-            if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            if (ok) KindlyIcons.CheckCircle else KindlyIcons.Warning,
             contentDescription = if (ok) "On" else "Needs attention",
             tint = if (ok) colors.secondary else colors.tertiary,
             modifier = Modifier.padding(top = 2.dp, end = 12.dp).size(20.dp),

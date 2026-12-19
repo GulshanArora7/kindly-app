@@ -2,6 +2,40 @@
 
 What changed in each version of Kindly, newest first.
 
+## 0.3.0
+
+Kindly answers simple things at once, stays with you while you shop, is lighter on the battery,
+and has a new look.
+
+**New**
+
+- **Instant answers.** The time and date, sums and percentages, the battery, torch, volume, play
+  and pause, and timers and alarms are answered on the phone with no model. Only when what you
+  said is exactly one of these.
+- **Weather, direct.** Optional. "What's the weather in Delhi" is asked of Open-Meteo directly.
+  Only the place name you say is sent.
+- **A fast model for questions.** An optional second model on the Model page. Plain questions
+  start on it. It may only answer, ask or search the web; anything done in an app stays with your
+  main model.
+- **Shopping sessions.** Mark an app as a shopping app and Kindly keeps listening for 20 seconds
+  after each answer until you say "done". "Scroll down", "go back" and "add it to cart" are done
+  at once. It never pays for you.
+- **Copy setup to another phone.** One code carries your whole setup to a phone you are helping
+  set up. You choose whether your key goes with it, and a password encrypts it. Your apps,
+  profile, voice check and triggers are never in it.
+- **A new look.** Three themes with one set of shapes: Kindly (deep navy with violet light and a
+  lime accent), Midnight and Light. They replace Plum and Ember. Every icon is now Kindly's own.
+
+**Better**
+
+- **Lighter on the battery.** While listening for its name Kindly asks the phone for its state a
+  few times a second where it asked fifty, and reads the microphone a tenth of a second at a time.
+  Listening pauses in battery saver and under 20 percent; the button still works.
+- **No more heat on a locked phone.** If the phone refuses the microphone on the lock screen,
+  Kindly leaves it alone until the phone is unlocked.
+- **The Activity tab** shows whether a request was instant, on the fast model or on the task model.
+- **The bubble** says when a shopping session is still listening.
+
 ## 0.2.0
 
 Kindly can now do things without tapping through an app, starts by itself when something

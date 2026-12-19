@@ -659,8 +659,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Setup code ----
 
     /** Makes a code holding this phone's model, key and choices. It carries the key, so it needs the screen lock. */
-    fun makeSetupCode(password: String, then: (String) -> Unit) = guarded("Share your setup, including your key") {
-        then(SetupCode.write(settings.exportSetup(), password.trim()))
+    fun makeSetupCode(password: String, includeKey: Boolean, then: (String) -> Unit) {
+        val make = { then(SetupCode.write(settings.exportSetup(includeKey), password.trim())) }
+        if (includeKey) guarded("Share your setup, including your key", make) else make()
     }
 
     /** Applies a pasted code. [then] gets a sentence to show: what happened, or what is wrong with the code. */
@@ -673,7 +674,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val pm = getApplication<Application>().packageManager
                 val added = settings.importSetup(read.setup) { pkg -> pm.getLaunchIntentForPackage(pkg) != null }
                 reloadAfterSetup()
-                then("Done. Your model and key are set" + (if (added > 0) ", and $added ${if (added == 1) "app was" else "apps were"} added" else "") + ".", true)
+                then(
+                    "Done. Kindly is set up like the phone the code came from." +
+                        (if (settings.apiKey(settings.provider).isBlank() && settings.provider != Provider.CUSTOM) " The code had no key, so add your own on the Model page." else "") +
+                        (if (added > 0) " $added ${if (added == 1) "app was" else "apps were"} added." else " Next, add your apps in the Apps tab."),
+                    true,
+                )
             }
         }
     }
@@ -700,6 +706,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchKey = settings.searchKey
         tools = settings.toolReaches()
         policies = settings.policies()
+        wakeWord = settings.wakeWord
+        wakeWhileLocked = settings.wakeWhileLocked
+        interruptByVoice = settings.interruptByVoice
+        floatingButton = settings.floatingButton
+        conversation = settings.conversation
+        speakReplies = settings.speakReplies
+        voiceConfirm = settings.voiceConfirm
+        patience = settings.patience
+        allowCalls = settings.allowCalls
+        dryRun = settings.dryRun
+        strictPrivacy = settings.strictPrivacy
+        look = settings.look.also { show(it) }
+        displaySize = (Scale.entries.firstOrNull { it.name == settings.displaySize } ?: Scale.REGULAR).also { rescale(it) }
+        routines = settings.routines()
+        RoutineScheduler.sync(getApplication())
+        // The listeners and the floating button follow the new choices at once.
+        service.value?.refreshWake()
+        service.value?.refreshControls()
     }
 
     /** The quicker model plain questions start on. Empty means one model for everything. */

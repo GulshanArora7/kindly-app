@@ -80,38 +80,52 @@ enum class Look(
     val select: Int,
     /** Text and ticks drawn on [select]. */
     val onSelect: Int,
+    /** The light that catches a glass panel's edge and fills it faintly. */
+    val sheen: Int,
+    /** The pool of light inside a panel, upper left, and the bloom low on its right. */
+    val pool: Int,
+    val bloom: Int,
+    /** Quieter text: captions and explanations. */
+    val mist: Int,
 ) {
-    MIDNIGHT(
-        "Plum", dark = true, accent = 0xFFFFB27A.toInt(), onTint = 0xFFFFD9BE.toInt(), brandFrom = 0xFF7C3AED.toInt(), brandTo = 0xFFD62F7A.toInt(),
-        orb = intArrayOf(0xFF7C3AED.toInt(), 0xFFFF3D81.toInt(), 0xFFFF9A3D.toInt()),
-        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE6F0.toInt(), 0xFFFFB0CF.toInt()), ink = 0xFF3A0B3F.toInt(),
-        glow = intArrayOf(0xFF7C3AED.toInt(), 0xFFE0338A.toInt(), 0xFFFF8A3D.toInt()),
-        room = intArrayOf(0xFF0C0613.toInt(), 0xFF140A22.toInt(), 0xFF21103A.toInt()),
-        select = 0xFFFFB27A.toInt(), onSelect = 0xFF2B0B22.toInt(),
+    // Kindly's own look: a deep navy room with violet light rising from below, frosted panels, and one lime
+    // colour that means "chosen". The other two keep every shape and change only the colours.
+    KINDLY(
+        "Kindly", dark = true, accent = 0xFFD6F650.toInt(), onTint = 0xFFEFFBB8.toInt(), brandFrom = 0xFF3927A2.toInt(), brandTo = 0xFF523ECE.toInt(),
+        orb = intArrayOf(0xFF3927A2.toInt(), 0xFF523ECE.toInt(), 0xFFA19DE9.toInt()),
+        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFE4E2FB.toInt(), 0xFFC0BEF4.toInt()), ink = 0xFF0B1030.toInt(),
+        glow = intArrayOf(0xFF2E2A7C.toInt(), 0xFF554B91.toInt(), 0xFF6A5BB5.toInt()),
+        room = intArrayOf(0xFF010920.toInt(), 0xFF010920.toInt(), 0xFF0A1241.toInt()),
+        select = 0xFFD6F650.toInt(), onSelect = 0xFF0B1030.toInt(),
+        sheen = 0xFFC0BEF4.toInt(), pool = 0xFF523ECE.toInt(), bloom = 0xFF5E4AB8.toInt(), mist = 0xFFA4A6D6.toInt(),
     ),
-    DARK(
-        "Ember", dark = true, accent = 0xFFFF5B14.toInt(), onTint = 0xFFFFD9C7.toInt(), brandFrom = 0xFFCF430C.toInt(), brandTo = 0xFFD02A6E.toInt(),
-        orb = intArrayOf(0xFF7C3AED.toInt(), 0xFFFF3D81.toInt(), 0xFFFF7A2E.toInt()),
-        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE1CC.toInt(), 0xFFFF9A5C.toInt()), ink = 0xFF3B0D02.toInt(),
-        glow = intArrayOf(0xFF6D28D9.toInt(), 0xFFFF3D81.toInt(), 0xFFFF5B14.toInt()),
-        room = intArrayOf(0xFF1B1B1D.toInt(), 0xFF0E0E0F.toInt(), 0xFF131314.toInt()),
-        select = 0xFFFF5B14.toInt(), onSelect = 0xFFFFFFFF.toInt(),
+    MIDNIGHT(
+        "Midnight", dark = true, accent = 0xFFD6F650.toInt(), onTint = 0xFFEFFBB8.toInt(), brandFrom = 0xFF1C2F7A.toInt(), brandTo = 0xFF2F4FB5.toInt(),
+        orb = intArrayOf(0xFF1D3FAE.toInt(), 0xFF3B82F6.toInt(), 0xFF93C5FD.toInt()),
+        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFE0ECFF.toInt(), 0xFFA9C8FF.toInt()), ink = 0xFF06101F.toInt(),
+        glow = intArrayOf(0xFF0E1C4A.toInt(), 0xFF1B3682.toInt(), 0xFF2548A8.toInt()),
+        room = intArrayOf(0xFF000207.toInt(), 0xFF000207.toInt(), 0xFF040A1C.toInt()),
+        select = 0xFFD6F650.toInt(), onSelect = 0xFF0A0F1C.toInt(),
+        sheen = 0xFFC8D4EE.toInt(), pool = 0xFF2B4FB5.toInt(), bloom = 0xFF2548A8.toInt(), mist = 0xFF949DB2.toInt(),
     ),
     LIGHT(
-        "Light", dark = false, accent = 0xFFEB4F0C.toInt(), onTint = 0xFF8A2E06.toInt(), brandFrom = 0xFFCF430C.toInt(), brandTo = 0xFFD02A6E.toInt(),
-        orb = intArrayOf(0xFF8B5CF6.toInt(), 0xFFFF4D8D.toInt(), 0xFFFF7A2E.toInt()),
-        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE9DA.toInt(), 0xFFFFA76B.toInt()), ink = 0xFF3B0D02.toInt(),
-        glow = intArrayOf(0xFFA78BFA.toInt(), 0xFFFF8FB3.toInt(), 0xFFFFA25E.toInt()),
-        room = intArrayOf(0xFFFCF9F5.toInt(), 0xFFF6F3EF.toInt(), 0xFFF3EEF5.toInt()),
-        select = 0xFFEB4F0C.toInt(), onSelect = 0xFFFFFFFF.toInt(),
+        "Light", dark = false, accent = 0xFF3A33B4.toInt(), onTint = 0xFF2A2480.toInt(), brandFrom = 0xFF3A33B4.toInt(), brandTo = 0xFF6A52D8.toInt(),
+        orb = intArrayOf(0xFF4F46E5.toInt(), 0xFF8B5CF6.toInt(), 0xFFC4B5FD.toInt()),
+        core = intArrayOf(0xFFFFFFFF.toInt(), 0xFFEDE9FF.toInt(), 0xFFC4B5FD.toInt()), ink = 0xFF1B1560.toInt(),
+        glow = intArrayOf(0xFFB9C2FA.toInt(), 0xFFB7A6F5.toInt(), 0xFFA98BF0.toInt()),
+        room = intArrayOf(0xFFF5F6FD.toInt(), 0xFFF5F6FD.toInt(), 0xFFE6E2FB.toInt()),
+        // On a light room lime has no contrast as a tick or a thin border, so "chosen" is the indigo accent here.
+        select = 0xFF3A33B4.toInt(), onSelect = 0xFFFFFFFF.toInt(),
+        sheen = 0xFFFFFFFF.toInt(), pool = 0xFF6A52D8.toInt(), bloom = 0xFF8B5CF6.toInt(), mist = 0xFF5F6585.toInt(),
     ),
     ;
 
     companion object {
         /** The look in use. Set when the app or the assistant starts, and when the owner picks another. */
-        @Volatile var current: Look = MIDNIGHT
+        @Volatile var current: Look = KINDLY
 
-        fun named(name: String?): Look = entries.firstOrNull { it.name == name } ?: MIDNIGHT
+        /** A look that no longer exists, or none chosen yet, is Kindly's own. */
+        fun named(name: String?): Look = entries.firstOrNull { it.name == name } ?: KINDLY
     }
 }
 

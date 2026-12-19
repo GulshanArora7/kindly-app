@@ -46,9 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// The look: a plum room lit by the orb's violet, pink and amber; panels lit from within; one peach
-// colour that means "chosen". The neutral looks keep graphite and white with the same shapes.
-// Every colour below follows the chosen look, so each screen is written once and works in both.
+// The look: a deep navy room with violet light rising from below; frosted panels lit from within; one
+// lime colour that means "chosen". Midnight and Light keep every shape and change only the colours.
+// Every colour below follows the chosen look, so each screen is written once and works in all three.
 
 /** The look on screen. Changing it repaints everything that reads the colours below. */
 var Shown by mutableStateOf(Look.current)
@@ -86,16 +86,13 @@ val OnChosen: Color get() = Color(Shown.onSelect)
 val Ember: Color get() = Color(Shown.accent)
 
 /** Quieter text: captions and explanations. */
-val Mist: Color get() = if (Plum) Color(0xFFB7ABD0) else if (Shown.dark) Color(0xFFA9A9AE) else Color(0xFF6A6675)
-
-/** True in Kindly's own look, the plum room. The other looks keep their neutral greys. */
-val Plum: Boolean get() = Shown == Look.MIDNIGHT
+val Mist: Color get() = Color(Shown.mist)
 
 /** The main text colour: chalk on a dark room, ink on a light one. */
-val Chalk: Color get() = if (Shown.dark) Color.White else Color(0xFF18151F)
+val Chalk: Color get() = if (Shown.dark) Color.White else Color(0xFF15182E)
 
 /** A faint wash for fills, hairlines and resting states: light on dark, dark on light. */
-fun Veil(alpha: Float): Color = if (Shown.dark) Color.White.copy(alpha = alpha) else Color(0xFF18151F).copy(alpha = alpha * 0.85f)
+fun Veil(alpha: Float): Color = if (Shown.dark) Color.White.copy(alpha = alpha) else Color(0xFF15182E).copy(alpha = alpha * 0.85f)
 
 /** Text sitting on a tint of the accent. */
 val OnTint: Color get() = Color(Shown.onTint)
@@ -109,95 +106,75 @@ val Brand: Brush get() = Brush.linearGradient(listOf(Color(Shown.brandFrom), Col
 /** The same sweep for large words on a dark room: lightened, so it reads clearly. */
 val BrandText: Brush
     get() = if (Shown.dark) {
-        Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.lerp(Color(Shown.brandFrom), Color.White, 0.62f), androidx.compose.ui.graphics.lerp(Color(Shown.brandTo), Color(0xFFFFC38F), 0.7f)))
+        Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.lerp(Color(Shown.brandFrom), Color.White, 0.62f), androidx.compose.ui.graphics.lerp(Color(Shown.brandTo), Color(Shown.sheen), 0.7f)))
     } else {
         Brush.horizontalGradient(listOf(Color(Shown.brandFrom), Color(Shown.brandTo)))
     }
 
-private fun scheme(look: Look) = if (look == Look.MIDNIGHT) {
-    darkColorScheme(
-        primary = Color(look.accent),
-        onPrimary = Color(look.onSelect),
-        primaryContainer = Color(0xFF3A1B52),
-        onPrimaryContainer = Color(0xFFFFE3D0),
-        secondary = Color(0xFFEFE8FA),
-        onSecondary = Color(0xFF140A22),
-        secondaryContainer = Color(0xFF2B1A44),
-        onSecondaryContainer = Color.White,
-        tertiary = Color(0xFFFFB020),
-        tertiaryContainer = Color(0xFF3A2E12),
-        onTertiaryContainer = Color(0xFFFFE2A8),
-        background = Color(0xFF140A22),
-        onBackground = Color(0xFFF6F1FF),
-        surface = Color(0xFF140A22),
-        onSurface = Color(0xFFF6F1FF),
-        surfaceVariant = Color(0xFF2B1A44),
-        onSurfaceVariant = Color(0xFFB7ABD0),
-        outline = Color(0xFF7D6E9B),
-        outlineVariant = Color(0xFF3A2A57),
-        error = Color(0xFFFF7A8A),
-        surfaceContainerLowest = Color(0xFF180D29),
-        surfaceContainerLow = Color(0xFF1D1032),
-        surfaceContainer = Color(0xFF231439),
-        surfaceContainerHigh = Color(0xFF2B1A44),
-        surfaceContainerHighest = Color(0xFF342052),
-    )
-} else if (look.dark) {
-    darkColorScheme(
-        primary = Color(look.accent),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFF3B1E10),
-        onPrimaryContainer = Color(0xFFFFD9C7),
-        secondary = Color(0xFFEDEDEF),
-        onSecondary = Color(0xFF0E0E0F),
-        secondaryContainer = Color(0xFF2B2B2E),
-        onSecondaryContainer = Color.White,
-        tertiary = Color(0xFFFFB020),
-        tertiaryContainer = Color(0xFF3A2E12),
-        onTertiaryContainer = Color(0xFFFFE2A8),
-        background = Color(0xFF0E0E0F),
-        onBackground = Color(0xFFF5F5F5),
-        surface = Color(0xFF0E0E0F),
-        onSurface = Color(0xFFF5F5F5),
-        surfaceVariant = Color(0xFF2B2B2E),
-        onSurfaceVariant = Color(0xFFA9A9AE),
-        outline = Color(0xFF6E6E73),
-        outlineVariant = Color(0xFF303033),
-        error = Color(0xFFFF6B6B),
-        surfaceContainerLowest = Color(0xFF19191B),
-        surfaceContainerLow = Color(0xFF1D1D1F),
-        surfaceContainer = Color(0xFF212124),
-        surfaceContainerHigh = Color(0xFF28282B),
-        surfaceContainerHighest = Color(0xFF303034),
-    )
-} else {
-    lightColorScheme(
-        primary = Color(look.accent),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFFFFE1D2),
-        onPrimaryContainer = Color(0xFF5C1D02),
-        secondary = Color(0xFF2A2633),
-        onSecondary = Color.White,
-        secondaryContainer = Color(0xFFEDE8F2),
-        onSecondaryContainer = Color(0xFF18151F),
-        tertiary = Color(0xFFB45309),
-        tertiaryContainer = Color(0xFFFFEDD0),
-        onTertiaryContainer = Color(0xFF5A3200),
-        background = Color(0xFFF6F3EF),
-        onBackground = Color(0xFF18151F),
-        surface = Color(0xFFF6F3EF),
-        onSurface = Color(0xFF18151F),
-        surfaceVariant = Color(0xFFEAE5EE),
-        onSurfaceVariant = Color(0xFF6A6675),
-        outline = Color(0xFF9A95A6),
-        outlineVariant = Color(0xFFDDD7E2),
-        error = Color(0xFFD92D20),
-        surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFFBF9F7),
-        surfaceContainer = Color(0xFFF6F3F1),
-        surfaceContainerHigh = Color(0xFFF0ECEF),
-        surfaceContainerHighest = Color(0xFFE9E4EA),
-    )
+/** The Material colours for a look, worked out from its own few colours so the three stay in step. */
+private fun scheme(look: Look): androidx.compose.material3.ColorScheme {
+    val room = Color(look.room[1])
+    val sheen = Color(look.sheen)
+    val mist = Color(look.mist)
+    // A panel colour: the room with a little of the look's own light mixed in.
+    fun lit(share: Float) = androidx.compose.ui.graphics.lerp(room, if (look.dark) sheen else Color(look.pool), share)
+    return if (look.dark) {
+        darkColorScheme(
+            primary = Color(look.accent),
+            onPrimary = Color(look.onSelect),
+            primaryContainer = lit(0.22f),
+            onPrimaryContainer = Color(look.onTint),
+            secondary = androidx.compose.ui.graphics.lerp(Color.White, sheen, 0.4f),
+            onSecondary = room,
+            secondaryContainer = lit(0.16f),
+            onSecondaryContainer = Color.White,
+            tertiary = Color(0xFFFFB020),
+            tertiaryContainer = Color(0xFF3A2E12),
+            onTertiaryContainer = Color(0xFFFFE2A8),
+            background = room,
+            onBackground = Color(0xFFF4F6FF),
+            surface = room,
+            onSurface = Color(0xFFF4F6FF),
+            surfaceVariant = lit(0.16f),
+            onSurfaceVariant = mist,
+            outline = androidx.compose.ui.graphics.lerp(room, mist, 0.7f),
+            outlineVariant = lit(0.22f),
+            error = Color(0xFFFF7A8A),
+            surfaceContainerLowest = lit(0.03f),
+            surfaceContainerLow = lit(0.06f),
+            surfaceContainer = lit(0.09f),
+            surfaceContainerHigh = lit(0.13f),
+            surfaceContainerHighest = lit(0.18f),
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(look.accent),
+            onPrimary = Color.White,
+            primaryContainer = lit(0.16f),
+            onPrimaryContainer = Color(look.onTint),
+            secondary = Color(0xFF262A45),
+            onSecondary = Color.White,
+            secondaryContainer = lit(0.10f),
+            onSecondaryContainer = Color(0xFF15182E),
+            tertiary = Color(0xFFB45309),
+            tertiaryContainer = Color(0xFFFFEDD0),
+            onTertiaryContainer = Color(0xFF5A3200),
+            background = room,
+            onBackground = Color(0xFF15182E),
+            surface = room,
+            onSurface = Color(0xFF15182E),
+            surfaceVariant = lit(0.10f),
+            onSurfaceVariant = mist,
+            outline = androidx.compose.ui.graphics.lerp(room, mist, 0.6f),
+            outlineVariant = lit(0.14f),
+            error = Color(0xFFD92D20),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = androidx.compose.ui.graphics.lerp(Color.White, room, 0.4f),
+            surfaceContainer = androidx.compose.ui.graphics.lerp(Color.White, room, 0.7f),
+            surfaceContainerHigh = lit(0.05f),
+            surfaceContainerHighest = lit(0.09f),
+        )
+    }
 }
 
 // Two typefaces. Unbounded, wide and calm, for the few lines that name a screen; Manrope for
@@ -230,6 +207,15 @@ private val Type = Typography().let { base ->
 
 /** True when nothing should move: the phone's "remove animations" setting, or a still picture being taken in a test. */
 val LocalStill = staticCompositionLocalOf { false }
+
+/**
+ * True on a tablet, an open foldable or a phone on its side: wide enough for two things side by
+ * side. Screens read it and spread out; on a phone held upright it is false and nothing changes.
+ */
+val LocalWide = staticCompositionLocalOf { false }
+
+/** From this width the navigation moves to the side and screens use two columns. */
+const val WIDE_FROM_DP = 600
 
 @Composable
 fun KindlyTheme(content: @Composable () -> Unit) {

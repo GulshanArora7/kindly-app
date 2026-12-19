@@ -60,9 +60,19 @@ class SetupCodeTest {
     @Test
     fun aCodeThatWasChangedOnTheWayIsRefused() {
         val code = SetupCode.write(setup, "mango42")
-        val last = code.last()
-        val tampered = code.dropLast(1) + (if (last == 'A') 'B' else 'A')
+        // A character in the middle: the very last one can carry spare bits that change nothing.
+        val at = code.length - 20
+        val tampered = code.substring(0, at) + (if (code[at] == 'A') 'B' else 'A') + code.substring(at + 1)
         assertTrue(SetupCode.read(tampered, "mango42") != SetupCode.Read.Ok(setup))
+    }
+
+    @Test
+    fun aSetupWithoutAKeyOrAppsStillReads() {
+        val bare = SetupCode.Setup(mapOf("provider" to "OPENROUTER", "model" to "vendor/model-x", "wake_word" to "true"))
+        val read = SetupCode.read(SetupCode.write(bare)) as SetupCode.Read.Ok
+        assertEquals(bare, read.setup)
+        assertFalse(read.setup.values.containsKey("key"))
+        assertTrue(read.setup.apps.isEmpty())
     }
 
     @Test

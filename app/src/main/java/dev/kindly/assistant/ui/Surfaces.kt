@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -58,129 +59,85 @@ import dev.kindly.assistant.device.Look
 // ---- The building blocks every tab is made from ----
 
 /**
- * The room everything sits in. Kindly's own look is a deep plum room lit by the orb's colours:
- * violet from the upper right, a magenta and amber floor glow below, and two faint beams of
- * light across it. The other looks keep their soft lights and fine texture.
+ * The room everything sits in: one deep, even colour for most of the screen, and the look's own
+ * light rising from the very bottom, like a lamp behind the glass. Nothing else: the calm of the
+ * upper two thirds is what makes the panels read as glass.
  */
 @Composable
 fun Backdrop(modifier: Modifier = Modifier) {
     val look = Shown
-    Canvas(modifier.fillMaxSize().background(Brush.verticalGradient(look.room.map { Color(it) }))) {
+    Canvas(modifier.fillMaxSize().background(Color(look.room[0]))) {
         val w = size.width
         val h = size.height
-        fun light(color: Color, alpha: Float, x: Float, y: Float, reach: Float) {
-            val at = Offset(w * x, h * y)
-            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), at, w * reach), w * reach, at)
-        }
-        if (look == Look.MIDNIGHT) {
-            light(Color(look.glow[0]), 0.36f, 0.95f, -0.04f, 0.95f)
-            light(Color(look.glow[0]), 0.14f, -0.10f, 0.52f, 0.80f)
-            light(Color(look.glow[1]), 0.30f, 0.60f, 1.08f, 1.05f)
-            light(Color(look.glow[2]), 0.13f, 0.02f, 1.02f, 0.60f)
-            rotate(-24f, Offset(w * 0.5f, h * 0.5f)) {
-                drawRect(
-                    Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0f)), startX = w * 0.12f, endX = w * 0.46f),
-                    Offset(w * 0.12f, -h * 0.2f), Size(w * 0.34f, h * 1.4f),
-                )
-                drawRect(
-                    Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.025f), Color.White.copy(alpha = 0f)), startX = w * 0.62f, endX = w * 0.78f),
-                    Offset(w * 0.62f, -h * 0.2f), Size(w * 0.16f, h * 1.4f),
-                )
+        // The room deepens to its lower colour over the bottom third only.
+        drawRect(Brush.verticalGradient(listOf(Color(look.room[0]), Color(look.room[2])), startY = h * 0.50f, endY = h))
+        fun light(color: Color, alpha: Float, x: Float, y: Float, reachX: Float, reachY: Float) {
+            // An oval of light, wider than it is tall, so it lies along the bottom edge.
+            scale(1f, reachY / reachX, Offset(w * x, h * y)) {
+                val at = Offset(w * x, h * y)
+                drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), at, w * reachX), w * reachX, at)
             }
-            return@Canvas
         }
-        if (look.dark) light(Color.White, 0.10f, 0.78f, 0.10f, 0.9f)
-        light(Color(look.glow[2]), if (look.dark) 0.13f else 0.20f, 0.12f, 0.92f, 0.8f)
-        light(Color(look.glow[0]), if (look.dark) 0.16f else 0.20f, 0.02f, 0.30f, 0.85f)
-        light(Color(look.glow[1]), if (look.dark) 0.09f else 0.16f, 0.98f, 0.62f, 0.7f)
-        val speck = if (look.dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.03f)
-        val step = 16.dp.toPx()
-        var y = step
-        while (y < h) {
-            var x = step
-            while (x < w) {
-                drawCircle(speck, 1.dp.toPx(), Offset(x, y))
-                x += step
-            }
-            y += step
-        }
+        val strength = if (look.dark) 1f else 0.8f
+        light(Color(look.glow[1]), 0.90f * strength, 0.50f, 1.05f, 1.10f, 0.52f)
+        light(Color(look.glow[2]), 0.60f * strength, 0.92f, 1.04f, 0.75f, 0.38f)
+        light(Color(look.glow[0]), 0.60f * strength, 0.05f, 1.03f, 0.80f, 0.42f)
     }
 }
 
 /**
- * A panel lit from within. Dark looks get a faint gradient body, a pool of light in the upper
- * left corner, a bright hairline along the top edge and a deep shadow below, so it floats above
- * the room. The light look is a sheet of white card with a soft shadow. [lifted] is for a panel
- * on another panel; [tint] colours the light inside, for the one panel that should stand out.
+ * A pane of glass. On a dark room it is an even, faint wash of the look's pale light with a
+ * hairline edge: no shadow underneath and no shine along the top, so what lies behind tints it,
+ * as the glow from below tints the lowest panes. The light look is a white pane with the
+ * faintest shadow. [lifted] is for a pane on another pane; [tint] colours the one pane that
+ * should stand out.
  */
 fun Modifier.glass(radius: Dp = 22.dp, lifted: Boolean = false, tint: Color = Color.Unspecified, base: Color = Color.Unspecified): Modifier {
     val dark = Shown.dark
-    // Corners are tighter than they were asked for: neat rows, not soft pillows. Pills stay pills.
     val pill = radius >= 40.dp
-    @Suppress("NAME_SHADOWING") val radius = if (pill) radius else radius * 0.72f
+    @Suppress("NAME_SHADOWING") val radius = if (pill) radius else radius * 0.86f
     val shape = RoundedCornerShape(radius)
-    val hi = if (Plum) Color(0xFFDCCBFF) else Color.White
+    val hi = Color(Shown.sheen)
     val fill = when {
-        dark && lifted -> listOf(hi.copy(alpha = 0.17f), hi.copy(alpha = 0.07f))
-        dark -> listOf(hi.copy(alpha = 0.11f), hi.copy(alpha = 0.035f))
-        lifted -> listOf(Color.White, Color.White.copy(alpha = 0.94f))
-        else -> listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.70f))
+        dark && lifted -> listOf(hi.copy(alpha = 0.15f), hi.copy(alpha = 0.12f))
+        dark -> listOf(hi.copy(alpha = 0.105f), hi.copy(alpha = 0.085f))
+        lifted -> listOf(Color.White, Color.White)
+        else -> listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.82f))
     }
-    val edge = listOf(
-        if (dark) hi.copy(alpha = if (lifted) 0.40f else 0.28f) else Color.White,
-        if (dark) hi.copy(alpha = 0.04f) else Color(0xFF18151F).copy(alpha = 0.08f),
-    )
+    val edge = if (dark) listOf(hi.copy(alpha = if (lifted) 0.16f else 0.10f), hi.copy(alpha = 0.03f))
+    else listOf(Color.White, Color(Shown.pool).copy(alpha = 0.10f))
     return this
-        // The shadow underneath, built from a few stacked rounded rectangles: soft and deep.
         .drawBehind {
-            val r = radius.toPx()
-            for (i in 1..5) {
-                val grow = i * 3.dp.toPx()
-                drawRoundRect(
-                    if (dark) Color.Black.copy(alpha = if (pill) 0.045f else if (lifted) 0.10f else 0.085f) else Color(0xFF2A1F3D).copy(alpha = 0.04f),
-                    topLeft = Offset(-grow / 2, grow * 0.7f),
-                    size = Size(size.width + grow, size.height + grow / 2),
-                    cornerRadius = CornerRadius(r + grow),
-                )
+            // Only the light look casts a shadow, and a slight one.
+            if (!dark) {
+                val r = radius.toPx()
+                for (i in 1..3) {
+                    val grow = i * 3.dp.toPx()
+                    drawRoundRect(
+                        Color(Shown.pool).copy(alpha = 0.035f), topLeft = Offset(-grow / 2, grow * 0.6f),
+                        size = Size(size.width + grow, size.height + grow / 2), cornerRadius = CornerRadius(r + grow),
+                    )
+                }
             }
         }
         .clip(shape)
         .then(if (base.isSpecified) Modifier.background(base) else Modifier)
         .background(Brush.verticalGradient(fill))
-        // The light inside: a pool in the upper left corner, and a faint bloom low on the right.
+        // A breath of the look's colour across the pane, strongest low on the right.
         .drawBehind {
-            val reach = maxOf(size.width, size.height) * 0.9f
-            val pool = if (tint.isSpecified) tint else if (Plum) Color(0xFFA27CFF) else hi
-            if (dark || tint.isSpecified) {
-                drawRect(
-                    Brush.radialGradient(
-                        listOf(pool.copy(alpha = if (tint.isSpecified) 0.30f else if (lifted) 0.22f else 0.17f), pool.copy(alpha = 0f)),
-                        Offset(size.width * 0.10f, 0f), reach,
-                    ),
-                )
-                val bloom = if (tint.isSpecified) tint else if (Plum) Color(0xFFE0338A) else Color.Black.copy(alpha = 0f)
-                drawRect(Brush.radialGradient(listOf(bloom.copy(alpha = 0.12f), bloom.copy(alpha = 0f)), Offset(size.width * 0.98f, size.height * 1.05f), reach * 0.75f))
+            val reach = maxOf(size.width, size.height)
+            if (tint.isSpecified) {
+                drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.30f), tint.copy(alpha = 0f)), Offset(size.width * 0.10f, 0f), reach * 0.9f))
+            } else if (dark) {
+                drawRect(Brush.radialGradient(listOf(Color(Shown.bloom).copy(alpha = 0.10f), Color(Shown.bloom).copy(alpha = 0f)), Offset(size.width, size.height), reach * 0.8f))
             }
         }
-        // A bright hairline along the top, as if light were catching the edge.
-        .drawWithContent {
-            drawContent()
-            if (dark) {
-                val inset = radius.toPx() * 0.8f
-                if (size.width > inset * 2) {
-                    drawLine(
-                        Brush.horizontalGradient(listOf(hi.copy(alpha = 0f), hi.copy(alpha = 0.55f), hi.copy(alpha = 0f)), startX = inset, endX = size.width - inset),
-                        Offset(inset, 0.5f), Offset(size.width - inset, 0.5f), 1.dp.toPx(),
-                    )
-                }
-            }
-        }
-        .border(1.dp, Brush.linearGradient(edge), shape)
+        .border(1.dp, Brush.verticalGradient(edge), shape)
 }
 
 /**
- * The main action: a glossy pill in the orb's violet and pink, with a bright sweep of light across
- * it, a soft glow beneath and a lit edge. One per screen at most.
+ * The main action: a pill in the look's own colour with one soft streak of light across it and a
+ * faint edge. It casts no shadow and has no glow under it. One per screen at most.
  */
 @Composable
 fun GlossButton(
@@ -197,15 +154,6 @@ fun GlossButton(
     Row(
         modifier
             .heightIn(min = height)
-            .drawBehind {
-                for (i in 1..4) {
-                    val grow = i * 3.dp.toPx()
-                    drawRoundRect(
-                        to.copy(alpha = 0.11f), topLeft = Offset(grow * 0.3f, grow * 0.8f),
-                        size = Size(size.width - grow * 0.6f, size.height + grow * 0.2f), cornerRadius = CornerRadius(size.height / 2 + grow / 2),
-                    )
-                }
-            }
             .clip(shape)
             .background(Brush.horizontalGradient(listOf(from, to)))
             .drawWithContent {
@@ -213,15 +161,15 @@ fun GlossButton(
                 val w = size.width
                 val h = size.height
                 // The upper half is lit, the lower a little deeper.
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.02f)), endY = h * 0.62f), size = Size(w, h * 0.62f))
-                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0f), Color.Black.copy(alpha = 0.16f)), startY = h * 0.55f, endY = h), Offset(0f, h * 0.55f), Size(w, h * 0.45f))
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0f)), endY = h * 0.62f), size = Size(w, h * 0.62f))
+                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0f), Color.Black.copy(alpha = 0.08f)), startY = h * 0.55f, endY = h), Offset(0f, h * 0.55f), Size(w, h * 0.45f))
                 // A slanted sweep of light, left of centre.
                 val sweep = Path().apply {
                     moveTo(w * 0.10f, 0f); lineTo(w * 0.36f, 0f); lineTo(w * 0.22f, h); lineTo(-w * 0.04f, h); close()
                 }
-                drawPath(sweep, Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0f)), startX = w * 0.02f, endX = w * 0.34f))
+                drawPath(sweep, Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0f)), startX = w * 0.02f, endX = w * 0.34f))
             }
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.06f))), shape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), shape)
             .press(enabled = enabled, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,

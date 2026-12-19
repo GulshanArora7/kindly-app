@@ -58,6 +58,51 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screenshots/$name.png")
     }
 
+    /** The same screens in the wide frame a tablet gets: the rail on the left, the screen beside it. */
+    private fun shootWide(name: String, tab: Tab, content: @Composable () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalStill provides true) { KindlyTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Backdrop()
+                    WideShell(tab, onSelect = {}, orb = { DockOrb(working = false, listening = false, onClick = {}) }, narrow = tab == Tab.ASSISTANT, content = content)
+                }
+            } }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w800dp-h1280dp-xhdpi")
+    fun tabletSettings() = shootWide("t1-tablet-settings", Tab.SETTINGS) { SettingsScreen(MainViewModel(app)) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun tabletSettingsLandscape() = shootWide("t2-tablet-settings-landscape", Tab.SETTINGS) { SettingsScreen(MainViewModel(app), initialPage = "HANDS_FREE") }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w800dp-h1280dp-xhdpi")
+    fun tabletApps() {
+        val vm = viewModelWithApps()
+        shootWide("t3-tablet-apps", Tab.APPS) { AppsScreen(vm) }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun tabletAssistantLandscape() = shootWide("t4-tablet-assistant-landscape", Tab.ASSISTANT) {
+        AssistantContent(
+            serviceOn = true, state = AgentState.Idle, hearing = null, lastRun = null, micGranted = true, modelReady = true,
+            apps = sampleApps, dryRun = false, ownerName = "Gulshan",
+            onOpenAccessibility = {}, onAskForMic = {}, onGoTo = {}, onSend = {}, onTalk = {}, onStop = {},
+        )
+    }
+
+    /** A phone on its side is wide too: the rail must fit in its short height. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w780dp-h360dp-land-xxhdpi")
+    fun phoneOnItsSideSettings() = shootWide("t5-phone-landscape-settings", Tab.SETTINGS) { SettingsScreen(MainViewModel(app)) }
+
     private fun viewModelWithApps() = MainViewModel(app).apply {
         addApp(AppPolicy("com.video", "Video", canRead = true, canTap = true, canType = true))
         addApp(AppPolicy("com.chat", "Chat", canRead = true, canTap = true, canType = true, confirmEveryStep = true))
@@ -239,7 +284,7 @@ class ScreenshotTest {
     private fun inLook(look: dev.kindly.assistant.device.Look) {
         show(look)
         try {
-            shoot("look-${look.name.lowercase()}", lit = false) {
+            shoot("look-${look.name.lowercase()}") {
                 AssistantContent(
                     serviceOn = true, state = AgentState.AwaitingConfirmation("Should I tap \"Send\" in Chat?"), hearing = null,
                     lastRun = sampleRuns.last(), runs = sampleRuns, micGranted = true, modelReady = true, apps = sampleApps, dryRun = false, session = true,
@@ -248,13 +293,30 @@ class ScreenshotTest {
                 )
             }
         } finally {
-            show(dev.kindly.assistant.device.Look.MIDNIGHT)
+            show(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
     @Test fun themeMidnight() = inLook(dev.kindly.assistant.device.Look.MIDNIGHT)
 
-    @Test fun themeDark() = inLook(dev.kindly.assistant.device.Look.DARK)
+    @Test fun themeKindly() = inLook(dev.kindly.assistant.device.Look.KINDLY)
+
+    /** Settings in one colour theme: cards, chips, the chosen marks and the dock. */
+    private fun settingsInLook(look: dev.kindly.assistant.device.Look) {
+        val vm = MainViewModel(app)
+        vm.updateLook(look)
+        try {
+            shoot("look-${look.name.lowercase()}-settings", Tab.SETTINGS) { SettingsScreen(vm) }
+        } finally {
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
+        }
+    }
+
+    @Test fun themeKindlySettings() = settingsInLook(dev.kindly.assistant.device.Look.KINDLY)
+
+    @Test fun themeMidnightSettings() = settingsInLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+
+    @Test fun themeLightSettings() = settingsInLook(dev.kindly.assistant.device.Look.LIGHT)
 
     @Test fun themeLight() = inLook(dev.kindly.assistant.device.Look.LIGHT)
 
@@ -265,7 +327,7 @@ class ScreenshotTest {
         try {
             shoot("light-settings", Tab.SETTINGS) { SettingsScreen(vm) }
         } finally {
-            vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
@@ -276,7 +338,7 @@ class ScreenshotTest {
         try {
             shoot("light-apps", Tab.APPS) { AppsScreen(vm, initiallyOpen = "com.chat") }
         } finally {
-            vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
@@ -372,7 +434,7 @@ class ScreenshotTest {
         try {
             shoot(name, Tab.SETTINGS) { SettingsScreen(vm, initialPage = page) }
         } finally {
-            if (light) vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            if (light) vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
