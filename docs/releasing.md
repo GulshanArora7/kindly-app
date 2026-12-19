@@ -54,7 +54,7 @@ Then:
 ./gradlew assembleRelease
 ```
 
-The APK is written to `app/build/outputs/apk/release/kindly-0.2.0-release.apk`. Without
+The APK is written to `app/build/outputs/apk/release/kindly-0.3.0-release.apk`. Without
 `keystore.properties` the release build is left unsigned and cannot be installed.
 
 ## Checking a published APK

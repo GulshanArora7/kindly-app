@@ -196,7 +196,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # macOS
 For a smaller, signed build see [docs/releasing.md](docs/releasing.md); a release build is about
 27 MB.
 
-Install `app/build/outputs/apk/debug/kindly-0.2.0-debug.apk` on your phone, by cable with `adb install`
+Install `app/build/outputs/apk/debug/kindly-0.3.0-debug.apk` on your phone, by cable with `adb install`
 or through any file transfer. Then open Kindly and follow its "Get ready" card:
 
 1. **Turn on the assistant** in the phone's Accessibility settings. If the switch is greyed out
