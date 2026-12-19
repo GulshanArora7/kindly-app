@@ -58,31 +58,31 @@ private val Pages = listOf(
         body = "Kindly works your phone for you. Say \"Kindly\" or tap the orb, ask out loud, and it opens the app, taps, scrolls and types.",
     ),
     IntroPage(
-        icon = Icons.Filled.Lock,
+        icon = KindlyIcons.Lock,
         eyebrow = "Your rules",
         title = "Only where\nyou allow.",
         body = "It can see and touch only the apps you add, and only as much as you choose for each one. Everything else stays private.",
     ),
     IntroPage(
-        icon = Icons.Filled.CheckCircle,
+        icon = KindlyIcons.CheckCircle,
         eyebrow = "You stay in charge",
         title = "It asks before\nanything big.",
         body = "Sending, paying, deleting and calling wait for your OK. It starts in dry run, where it only tells you what it would do.",
     ),
     IntroPage(
-        icon = Icons.Filled.Star,
+        icon = KindlyIcons.Spark,
         eyebrow = "Quick where it can be",
         title = "Shortcuts for\neveryday things.",
         body = "For your calendar, clock, maps, music, messages and more, Kindly can skip the tapping: an event added, an alarm set, a chat opened with the message written. You switch this on app by app.",
     ),
     IntroPage(
-        icon = Icons.Filled.Lock,
+        icon = KindlyIcons.Lock,
         eyebrow = "Private by design",
         title = "What it hides\nbefore sending.",
         body = "Card numbers, codes, bank and ID numbers, passwords and keys are masked on your phone before anything goes to the AI model. Giving Kindly more room always needs your fingerprint or PIN.",
     ),
     IntroPage(
-        icon = Icons.Filled.Person,
+        icon = KindlyIcons.Person,
         eyebrow = "Make it yours",
         title = "What should\nI call you?",
         body = "Kindly greets you by name and learns who you mean by \"my wife\" or \"home\". This stays on your phone, and only what a request needs is ever shared.",
@@ -159,7 +159,7 @@ fun Intro(onDone: (String) -> Unit) {
                 )
                 listOf(0.35f, 0.65f, 1f).forEach { alpha ->
                     Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        KindlyIcons.ChevronRight,
                         contentDescription = null,
                         tint = androidx.compose.ui.graphics.Color.White.copy(alpha = alpha),
                         modifier = Modifier.width(13.dp).size(22.dp),

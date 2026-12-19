@@ -555,21 +555,14 @@ private fun Reach(apps: List<AppPolicy>, ownerName: String, onGoTo: (Tab) -> Uni
 private fun Asked(run: RunRecord) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
-        val to = Color(Shown.brandTo)
         Box(
             Modifier.fillMaxWidth(0.84f).wrapContentWidth(Alignment.End)
-                .drawBehind {
-                    for (i in 1..4) {
-                        val grow = i * 3.dp.toPx()
-                        drawRoundRect(to.copy(alpha = 0.10f), Offset(-grow / 3, grow * 0.8f), androidx.compose.ui.geometry.Size(size.width + grow * 0.66f, size.height), CornerRadius(18.dp.toPx() + grow))
-                    }
-                }
                 .clip(shape)
                 .background(Brand)
                 .drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0f)), endY = size.height * 0.55f))
+                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0f)), endY = size.height * 0.55f))
                 }
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.05f))), shape)
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.03f))), shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(run.request, color = Color.White, style = MaterialTheme.typography.bodyLarge)

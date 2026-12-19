@@ -427,7 +427,8 @@ class Settings(context: Context) {
 
     // ---- Setup code: this phone's model, key and choices, to hand to someone the owner trusts ----
 
-    fun exportSetup(): SetupCode.Setup {
+    /** With [includeKeys] off, the model, speech and search keys stay behind and the other person enters their own. */
+    fun exportSetup(includeKeys: Boolean = true): SetupCode.Setup {
         val p = provider
         val values = linkedMapOf(
             "provider" to p.name, "model" to model(p), "fast_model" to fastModel(p), "use_fast" to useFastModel.toString(),
@@ -436,8 +437,20 @@ class Settings(context: Context) {
             "stt_engine" to sttEngine.name, "stt_url" to sttBaseUrl, "stt_model" to sttModel, "stt_key" to sttKey, "stt_language" to sttLanguage,
             "search_brave" to searchUsesBrave.toString(), "search_key" to searchKey,
         )
+        if (!includeKeys) listOf("key", "stt_key", "search_key").forEach(values::remove)
+        // The rest of how Kindly behaves. Left out on purpose: the allowed apps and the profile (each person adds their
+        // own), the voice check (it is this owner's voice), triggers (they hold the names of this owner's contacts),
+        // and the screen-lock protection of settings (each owner keeps their own).
+        values += mapOf(
+            "wake_word" to wakeWord.toString(), "wake_locked" to wakeWhileLocked.toString(), "interrupt" to interruptByVoice.toString(),
+            "floating" to floatingButton.toString(), "conversation" to conversation.toString(), "speak" to speakReplies.toString(),
+            "voice_confirm" to voiceConfirm.toString(), "patience" to patience.name, "allow_calls" to allowCalls.toString(),
+            "dry_run" to dryRun.toString(), "strict_privacy" to strictPrivacy.toString(), "saved_routes" to savedRoutes.toString(),
+            "look" to look.name, "display_size" to displaySize,
+        )
+        prefs.getString("routines", null)?.let { values["routines"] = it }
         Catalog.TOOLS.forEach { values["tool_${it.id}"] = toolReach(it.id).name }
-        return SetupCode.Setup(values, policies())
+        return SetupCode.Setup(values)
     }
 
     /** Applies a setup that was read from a code. Anything it does not recognise is left as it is. Returns how many apps were added. */
@@ -463,7 +476,39 @@ class Settings(context: Context) {
         v["stt_language"]?.let { sttLanguage = it }
         v["search_brave"]?.toBooleanStrictOrNull()?.let { searchUsesBrave = it }
         v["search_key"]?.let { searchKey = it }
+        fun flag(name: String, set: (Boolean) -> Unit) = v[name]?.toBooleanStrictOrNull()?.let(set)
+        flag("wake_word") { wakeWord = it }
+        flag("wake_locked") { wakeWhileLocked = it }
+        flag("interrupt") { interruptByVoice = it }
+        flag("floating") { floatingButton = it }
+        flag("conversation") { conversation = it }
+        flag("speak") { speakReplies = it }
+        flag("voice_confirm") { voiceConfirm = it }
+        flag("allow_calls") { allowCalls = it }
+        flag("dry_run") { dryRun = it }
+        flag("strict_privacy") { strictPrivacy = it }
+        flag("saved_routes") { savedRoutes = it }
+        Patience.entries.firstOrNull { it.name == v["patience"] }?.let { patience = it }
+        Look.entries.firstOrNull { it.name == v["look"] }?.let { look = it }
+        v["display_size"]?.takeIf { it.isNotBlank() }?.let { displaySize = it }
         Catalog.TOOLS.forEach { tool -> Reach.entries.firstOrNull { it.name == v["tool_${tool.id}"] }?.let { setToolReach(tool.id, it) } }
+        // Routines are added to the ones already here, never over them, and each asks before it starts on this phone.
+        v["routines"]?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                val mine = routines()
+                var nextId = System.currentTimeMillis()
+                val fresh = (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
+                    val days = o.optJSONArray("days") ?: JSONArray()
+                    val routine = Routine(
+                        id = nextId++, text = o.getString("text").take(300), hour = o.getInt("hour").coerceIn(0, 23), minute = o.getInt("minute").coerceIn(0, 59),
+                        days = (0 until days.length()).map { days.getInt(it) }.toSet(), enabled = o.optBoolean("enabled", true), askFirst = true,
+                    )
+                    routine.takeIf { r -> mine.none { it.text == r.text && it.hour == r.hour && it.minute == r.minute } }
+                }
+                if (fresh.isNotEmpty()) saveRoutines(mine + fresh)
+            }
+        }
         val existing = policies()
         val added = SetupCode.appsToAdd(setup.apps, existing, installed)
         if (added.isNotEmpty()) savePolicies(existing + added)

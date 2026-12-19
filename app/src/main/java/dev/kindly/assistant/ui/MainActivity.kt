@@ -214,24 +214,18 @@ fun Dock(selected: Tab?, onSelect: (Tab) -> Unit, orb: (@Composable () -> Unit)?
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.glass(radius = 50.dp, lifted = true, base = Color(Shown.room[0]).copy(alpha = if (Shown.dark) 0.86f else 0.94f))
+            // The pill is the room's own colour with a little of the brand in it, nearly solid, so the page does not show through the icons.
+            Modifier.glass(radius = 50.dp, lifted = true, base = androidx.compose.ui.graphics.lerp(Color(Shown.room[0]), Color(Shown.brandFrom), if (Shown.dark) 0.22f else 0.04f).copy(alpha = 0.94f))
                 .padding(horizontal = 6.dp, vertical = 6.dp).animateContentSize(),
             horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Tab.entries.forEach { item ->
                 val active = item == selected
-                val tint by animateColorAsState(if (active) OnChosen else Mist, tween(220), label = "dock tint")
-                // The tab in use is a solid, lit capsule that also spells its name, so it is plain without colour.
+                // The tab in use is the one lit icon, filled in and in the look's "chosen" colour; the rest stay quiet.
+                val tint by animateColorAsState(if (active) (if (Shown.dark) Chosen else Ember) else Mist, tween(220), label = "dock tint")
                 Row(
-                    Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(50))
-                        .then(
-                            if (active) {
-                                Modifier.background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f).compositeOver(Chosen), Chosen)))
-                                    .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(50))
-                            } else Modifier,
-                        )
-                        .press { onSelect(item) }.semantics { contentDescription = item.label }
-                        .padding(horizontal = if (active && roomy) 14.dp else 0.dp),
+                    Modifier.height(48.dp).widthIn(min = if (roomy) 54.dp else 48.dp).clip(RoundedCornerShape(50))
+                        .press { onSelect(item) }.semantics { contentDescription = item.label },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -243,9 +237,6 @@ fun Dock(selected: Tab?, onSelect: (Tab) -> Unit, orb: (@Composable () -> Unit)?
                         },
                         contentDescription = null, tint = tint, modifier = Modifier.size(22.dp),
                     )
-                    if (active && roomy) {
-                        Text(item.label, color = tint, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 7.dp))
-                    }
                 }
             }
         }

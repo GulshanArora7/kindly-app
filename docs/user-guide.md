@@ -75,15 +75,18 @@ it only on a network you trust. It does not work away from home.
 
 ### Setting up someone else's phone with a setup code
 
-If you are helping family or friends try Kindly, you can hand them your setup. On the
-Model page tap **Share my setup**, choose a password, and send the code. On their phone they
-tap **I have a setup code** on the same page, paste it and enter the password. Their model, key,
-tools and allowed apps are then set like yours (only apps installed on their phone, and never
-banking or system apps).
+If you are helping family or friends try Kindly, you can hand them your whole setup. In
+Settings open **Copy setup to another phone**, tap **Make a code**, and send it. On their phone
+they open the same page, tap **Paste a code** and paste it in.
 
-The code holds your real key. Send it only to people you trust, tell them the password another
-way, and use a key with a small spending limit. They still turn on the assistant and allow the
-microphone themselves.
+The code carries the model, speech, hands-free, safety choices, tools, routines and the look.
+It never carries your apps, your profile, your voice check or your triggers: they add their own
+apps, turn on the assistant and allow the microphone themselves. Routines that arrive in a code
+always ask before they start.
+
+**Include my model key** decides whether your key goes too. With it on they can start at once,
+and anyone who has the code can use your key, so set a password, tell it to them another way,
+and use a key with a small spending limit. With it off they enter their own key.
 
 ## 4. Add your apps
 
@@ -253,7 +256,7 @@ Entries marked **Private** are never sent to the model.
 **Phone calls.** Ordinary calls are off until you switch on **Settings → Phone calls → Let
 Kindly place phone calls**. Kindly asks before every call.
 
-**Look and size.** On the Settings tab, the **Appearance** card lets you choose Plum, Ember or
+**Look and size.** On the Settings tab, the **Appearance** card lets you choose Kindly, Midnight or
 Light, and Compact, Regular or Large.
 
 ## 11. Tools: notifications, reminders and web answers

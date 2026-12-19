@@ -139,4 +139,105 @@ object KindlyIcons {
             moveTo(12f, 16.6f); lineTo(12f, 20f)
         }
     }
+
+    // ---- The rest of the family: the same 24 grid and round 1.8 line, so nothing looks borrowed. ----
+
+    private fun PathBuilder.box(x: Float, y: Float, w: Float, h: Float, r: Float) {
+        moveTo(x + r, y); lineTo(x + w - r, y); curveTo(x + w - r / 2, y, x + w, y + r / 2, x + w, y + r)
+        lineTo(x + w, y + h - r); curveTo(x + w, y + h - r / 2, x + w - r / 2, y + h, x + w - r, y + h)
+        lineTo(x + r, y + h); curveTo(x + r / 2, y + h, x, y + h - r / 2, x, y + h - r)
+        lineTo(x, y + r); curveTo(x, y + r / 2, x + r / 2, y, x + r, y); close()
+    }
+
+    /** You: a head and shoulders. */
+    val Person: ImageVector by lazy {
+        icon("person") {
+            dot(12f, 8f, 3.6f)
+            moveTo(4.8f, 20f); curveTo(4.8f, 16.2f, 8f, 14.2f, 12f, 14.2f); curveTo(16f, 14.2f, 19.2f, 16.2f, 19.2f, 20f)
+        }
+    }
+
+    /** The model that does the thinking: a four-point spark with a small one beside it. */
+    val Spark: ImageVector by lazy {
+        icon("spark") {
+            moveTo(10.5f, 4f); curveTo(11.1f, 8.6f, 13.4f, 10.9f, 18f, 11.5f); curveTo(13.4f, 12.1f, 11.1f, 14.4f, 10.5f, 19f)
+            curveTo(9.9f, 14.4f, 7.6f, 12.1f, 3f, 11.5f); curveTo(7.6f, 10.9f, 9.9f, 8.6f, 10.5f, 4f); close()
+            moveTo(18.5f, 3.5f); lineTo(18.5f, 7f); moveTo(16.75f, 5.25f); lineTo(20.25f, 5.25f)
+            moveTo(18.5f, 16.5f); lineTo(18.5f, 19.5f); moveTo(17f, 18f); lineTo(20f, 18f)
+        }
+    }
+
+    /** Hands-free: sound spreading from a point. */
+    val Waves: ImageVector by lazy {
+        icon("waves") {
+            dot(12f, 12f, 1.7f)
+            moveTo(8.3f, 8.3f); curveTo(6.3f, 10.3f, 6.3f, 13.7f, 8.3f, 15.7f)
+            moveTo(15.7f, 8.3f); curveTo(17.7f, 10.3f, 17.7f, 13.7f, 15.7f, 15.7f)
+            moveTo(5.4f, 5.4f); curveTo(1.9f, 8.9f, 1.9f, 15.1f, 5.4f, 18.6f)
+            moveTo(18.6f, 5.4f); curveTo(22.1f, 8.9f, 22.1f, 15.1f, 18.6f, 18.6f)
+        }
+    }
+
+    val Lock: ImageVector by lazy {
+        icon("lock") {
+            box(5f, 10.5f, 14f, 9.5f, 2.2f)
+            moveTo(8.5f, 10.5f); lineTo(8.5f, 7.6f); curveTo(8.5f, 5.6f, 10f, 4f, 12f, 4f); curveTo(14f, 4f, 15.5f, 5.6f, 15.5f, 7.6f); lineTo(15.5f, 10.5f)
+            moveTo(12f, 14.3f); lineTo(12f, 16.4f)
+        }
+    }
+
+    /** A telephone handset. */
+    val Phone: ImageVector by lazy {
+        icon("phone") {
+            moveTo(6.6f, 4f); lineTo(9.2f, 4f); lineTo(10.8f, 8f); lineTo(8.8f, 9.7f); curveTo(9.9f, 12.1f, 11.9f, 14.1f, 14.3f, 15.2f)
+            lineTo(16f, 13.2f); lineTo(20f, 14.8f); lineTo(20f, 17.4f); curveTo(20f, 18.9f, 18.8f, 20f, 17.4f, 20f)
+            curveTo(10.2f, 19.6f, 4.4f, 13.8f, 4f, 6.6f); curveTo(4f, 5.2f, 5.1f, 4f, 6.6f, 4f); close()
+        }
+    }
+
+    /** Tools: three tiles and a plus where the fourth would be. */
+    val Tiles: ImageVector by lazy {
+        icon("tiles") {
+            box(4f, 4f, 6.8f, 6.8f, 1.8f); box(13.2f, 4f, 6.8f, 6.8f, 1.8f); box(4f, 13.2f, 6.8f, 6.8f, 1.8f)
+            moveTo(16.6f, 13.6f); lineTo(16.6f, 19.6f); moveTo(13.6f, 16.6f); lineTo(19.6f, 16.6f)
+        }
+    }
+
+    /** Routines and triggers: a clock. */
+    val Clock: ImageVector by lazy {
+        icon("clock") {
+            dot(12f, 12f, 8.5f)
+            moveTo(12f, 7.4f); lineTo(12f, 12f); lineTo(15.2f, 13.9f)
+        }
+    }
+
+    /** Privacy: an eye with a line through it. */
+    val EyeOff: ImageVector by lazy {
+        icon("eye-off") {
+            moveTo(3f, 12f); curveTo(5.4f, 7.7f, 8.4f, 5.6f, 12f, 5.6f); curveTo(15.6f, 5.6f, 18.6f, 7.7f, 21f, 12f)
+            curveTo(18.6f, 16.3f, 15.6f, 18.4f, 12f, 18.4f); curveTo(8.4f, 18.4f, 5.4f, 16.3f, 3f, 12f); close()
+            dot(12f, 12f, 2.6f)
+            moveTo(5f, 4.5f); lineTo(19f, 19.5f)
+        }
+    }
+
+    /** Copy this setup to another phone: one sheet in front of another. */
+    val Copy: ImageVector by lazy {
+        icon("copy") {
+            box(8.5f, 8.5f, 11.5f, 11.5f, 2.2f)
+            moveTo(15.5f, 8.5f); lineTo(15.5f, 6.2f); curveTo(15.5f, 5f, 14.5f, 4f, 13.3f, 4f); lineTo(6.2f, 4f); curveTo(5f, 4f, 4f, 5f, 4f, 6.2f)
+            lineTo(4f, 13.3f); curveTo(4f, 14.5f, 5f, 15.5f, 6.2f, 15.5f); lineTo(8.5f, 15.5f)
+        }
+    }
+
+    val Search: ImageVector by lazy { icon("search") { dot(10.6f, 10.6f, 6.1f); moveTo(15.1f, 15.1f); lineTo(20f, 20f) } }
+
+    val CheckCircle: ImageVector by lazy { icon("check-circle") { dot(12f, 12f, 8.5f); moveTo(8.2f, 12.3f); lineTo(11f, 15.1f); lineTo(15.8f, 9.4f) } }
+
+    val Star: ImageVector by lazy {
+        icon("star") {
+            moveTo(12f, 3.6f); lineTo(14.5f, 9f); lineTo(20.4f, 9.7f); lineTo(16f, 13.8f); lineTo(17.2f, 19.7f); lineTo(12f, 16.8f)
+            lineTo(6.8f, 19.7f); lineTo(8f, 13.8f); lineTo(3.6f, 9.7f); lineTo(9.5f, 9f); close()
+        }
+    }
 }

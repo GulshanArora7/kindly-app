@@ -251,6 +251,8 @@ class Overlay(
             val listening = newMode == BubbleMode.LISTENING
             fabLabel.visibility = if (busy || listening) View.VISIBLE else View.GONE
             fabLabel.text = if (busy) "Working · tap to stop" else if (shopping) "Shopping · listening…" else "Listening…"
+            // On the accent the words are dark where the accent is bright (lime), white where it is deep.
+            fabLabel.setTextColor(if (busy) Color.WHITE else ON_EMBER)
             fabLabel.background = GradientDrawable().apply {
                 setColor(if (busy) RED else EMBER)
                 cornerRadius = dp(18).toFloat()
@@ -266,7 +268,7 @@ class Overlay(
                 else -> "Talk to Kindly"
             }
             fabMark.visibility = if (busy) View.GONE else View.VISIBLE
-            fabMark.setColorFilter(if (listening) Color.WHITE else EMBER)
+            fabMark.setColorFilter(if (listening) ON_EMBER else EMBER)
             fabStop.visibility = if (busy) View.VISIBLE else View.GONE
         }
         if (newMode == BubbleMode.IDLE) return
@@ -477,6 +479,9 @@ class Overlay(
 
     private companion object {
         val EMBER: Int get() = Look.current.accent
+
+        /** What is written or drawn on the accent. */
+        val ON_EMBER: Int get() = if (Look.current.dark) Look.current.onSelect else Color.WHITE
         const val RED = 0xFFE5342B.toInt()
     }
 }

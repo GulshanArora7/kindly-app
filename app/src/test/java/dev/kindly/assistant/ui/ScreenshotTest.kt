@@ -239,7 +239,7 @@ class ScreenshotTest {
     private fun inLook(look: dev.kindly.assistant.device.Look) {
         show(look)
         try {
-            shoot("look-${look.name.lowercase()}", lit = false) {
+            shoot("look-${look.name.lowercase()}") {
                 AssistantContent(
                     serviceOn = true, state = AgentState.AwaitingConfirmation("Should I tap \"Send\" in Chat?"), hearing = null,
                     lastRun = sampleRuns.last(), runs = sampleRuns, micGranted = true, modelReady = true, apps = sampleApps, dryRun = false, session = true,
@@ -248,13 +248,30 @@ class ScreenshotTest {
                 )
             }
         } finally {
-            show(dev.kindly.assistant.device.Look.MIDNIGHT)
+            show(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
     @Test fun themeMidnight() = inLook(dev.kindly.assistant.device.Look.MIDNIGHT)
 
-    @Test fun themeDark() = inLook(dev.kindly.assistant.device.Look.DARK)
+    @Test fun themeKindly() = inLook(dev.kindly.assistant.device.Look.KINDLY)
+
+    /** Settings in one colour theme: cards, chips, the chosen marks and the dock. */
+    private fun settingsInLook(look: dev.kindly.assistant.device.Look) {
+        val vm = MainViewModel(app)
+        vm.updateLook(look)
+        try {
+            shoot("look-${look.name.lowercase()}-settings", Tab.SETTINGS) { SettingsScreen(vm) }
+        } finally {
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
+        }
+    }
+
+    @Test fun themeKindlySettings() = settingsInLook(dev.kindly.assistant.device.Look.KINDLY)
+
+    @Test fun themeMidnightSettings() = settingsInLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+
+    @Test fun themeLightSettings() = settingsInLook(dev.kindly.assistant.device.Look.LIGHT)
 
     @Test fun themeLight() = inLook(dev.kindly.assistant.device.Look.LIGHT)
 
@@ -265,7 +282,7 @@ class ScreenshotTest {
         try {
             shoot("light-settings", Tab.SETTINGS) { SettingsScreen(vm) }
         } finally {
-            vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
@@ -276,7 +293,7 @@ class ScreenshotTest {
         try {
             shoot("light-apps", Tab.APPS) { AppsScreen(vm, initiallyOpen = "com.chat") }
         } finally {
-            vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
@@ -372,7 +389,7 @@ class ScreenshotTest {
         try {
             shoot(name, Tab.SETTINGS) { SettingsScreen(vm, initialPage = page) }
         } finally {
-            if (light) vm.updateLook(dev.kindly.assistant.device.Look.MIDNIGHT)
+            if (light) vm.updateLook(dev.kindly.assistant.device.Look.KINDLY)
         }
     }
 
