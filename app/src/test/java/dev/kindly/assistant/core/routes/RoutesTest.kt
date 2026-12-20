@@ -245,11 +245,12 @@ class RoutesTest {
         assertEquals(listOf("Running late, back soon"), h.app.typedLog)
         assertEquals(1, h.app.sent)
         assertEquals("Done.", h.user.said.last())
-        // Replayed steps are marked in the record, and the faster wait makes them quicker too.
+        // Replayed steps are marked in the record. Every step now waits only until the screen is ready,
+        // so a replay is no slower than the run it was learned from; its saving is the model calls.
         assertTrue(h.log.steps.any { it.startsWith("open com.chat (replayed)") })
         assertTrue(h.log.steps.any { it.contains("Dad") && it.contains("(replayed)") })
         assertTrue(h.log.steps.any { it.startsWith("saved route | Using a saved route") })
-        assertTrue(h.time - before < learning)
+        assertTrue(h.time - before <= learning)
     }
 
     @Test

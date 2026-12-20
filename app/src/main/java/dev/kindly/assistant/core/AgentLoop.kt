@@ -585,7 +585,7 @@ class AgentLoop(
                                     lastAttempt = attempt
                                 }
                                 routes.acted(command, screen, replaying, stepOk)
-                                settle(raw, fast = replaying)
+                                settle(raw)
                                 // Once a call is going, the job is done: carrying on would mean acting, talking
                                 // and listening over the owner's conversation.
                                 if (device.inCall()) return finish("The call has started.")
@@ -943,29 +943,23 @@ class AgentLoop(
         return true
     }
 
-    /** Waits for the screen to actually change after an action, up to a few seconds, before looking again. */
-    private suspend fun settle(before: Screen, fast: Boolean = false) {
-        if (fast) {
-            // A replayed step is waiting on nothing but the screen, so a fixed 700 ms is the slowest part of it.
-            // Carry on as soon as the screen has changed and then stood still for two looks in a row. The upper
-            // bound is the same as below, and if the screen is still half-built the next step's check will say so.
-            val limit = settleMillis + SETTLE_CHECKS * POLL_MILLIS
-            var waited = 0L
-            var changed: Screen? = null
-            while (waited < limit) {
-                delay(FAST_POLL_MILLIS)
-                waited += FAST_POLL_MILLIS
-                val now = device.observe()
-                if (now == before) { changed = null; continue }
-                if (now == changed) return
-                changed = now
-            }
-            return
-        }
-        delay(settleMillis)
-        repeat(SETTLE_CHECKS) {
-            if (device.observe() != before) return
-            delay(POLL_MILLIS)
+    /**
+     * Waits for the screen to arrive after an action, and no longer than that. It carries on as soon
+     * as the screen has changed and then stood still for two looks in a row. The longest wait is a
+     * few seconds, the same as when the wait was a fixed pause followed by checks; a step that
+     * changes nothing waits that long.
+     */
+    private suspend fun settle(before: Screen) {
+        val limit = settleMillis + SETTLE_CHECKS * POLL_MILLIS
+        var waited = 0L
+        var changed: Screen? = null
+        while (waited < limit) {
+            delay(FAST_POLL_MILLIS)
+            waited += FAST_POLL_MILLIS
+            val now = device.observe()
+            if (now == before) { changed = null; continue }
+            if (now == changed) return
+            changed = now
         }
     }
 
